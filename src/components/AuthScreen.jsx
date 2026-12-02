@@ -23,7 +23,6 @@ import {
   hasLegacyUnsavedData,
   registerUser,
   saveUserWorkspace,
-  signInAsDemo,
 } from '../utils/authUtils';
 
 export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
@@ -80,11 +79,6 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
     } finally {
       setBusy(false);
     }
-  }
-
-  function handleDemoAccess() {
-    const demo = signInAsDemo();
-    onAuthenticated(demo, 'Signed in to Interactive Demo Workspace');
   }
 
   return (
@@ -420,18 +414,6 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
               <ArrowRight size={16} />
             </button>
           </form>
-
-          <div className="auth-divider">
-            <span>or test right away</span>
-          </div>
-
-          <button
-            type="button"
-            className="secondary-btn full-width"
-            onClick={handleDemoAccess}
-          >
-            <Sparkles size={15} /> Continue with Demo Account
-          </button>
         </section>
       </div>
     </div>

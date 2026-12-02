@@ -545,31 +545,29 @@ export function AccountModal({
           </button>
         </div>
 
-        {!user?.isDemo && (
-          <form
-            className="account-rename-row"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (displayName.trim()) onUpdateName(displayName.trim());
-            }}
-          >
-            <div className="field-group">
-              <label htmlFor="acc-display-name">Display Name</label>
-              <div className="inline-input-btn-row">
-                <input
-                  id="acc-display-name"
-                  type="text"
-                  maxLength={50}
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
-                <button type="submit" className="secondary-btn">
-                  Update
-                </button>
-              </div>
+        <form
+          className="account-rename-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (displayName.trim()) onUpdateName(displayName.trim());
+          }}
+        >
+          <div className="field-group">
+            <label htmlFor="acc-display-name">Display Name</label>
+            <div className="inline-input-btn-row">
+              <input
+                id="acc-display-name"
+                type="text"
+                maxLength={50}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+              />
+              <button type="submit" className="secondary-btn">
+                Update
+              </button>
             </div>
-          </form>
-        )}
+          </div>
+        </form>
 
         <div className="sync-section-box">
           <h4>

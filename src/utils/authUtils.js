@@ -162,7 +162,6 @@ export async function registerUser({
     id: newUser.id,
     name: newUser.name,
     email: newUser.email,
-    isDemo: false,
   };
   saveSession(publicUser, remember);
   return publicUser;
@@ -189,27 +188,9 @@ export async function authenticateUser({ email, password, remember = true }) {
     id: found.id,
     name: found.name,
     email: found.email,
-    isDemo: Boolean(found.isDemo),
   };
   saveSession(publicUser, remember);
   return publicUser;
-}
-
-export function signInAsDemo() {
-  const demoUser = {
-    id: 'usr_demo_workspace',
-    name: 'Demo User',
-    email: 'demo@nudgy.app',
-    isDemo: true,
-  };
-  if (isBrowser()) {
-    const existing = localStorage.getItem(`${WORKSPACE_PREFIX}${demoUser.id}`);
-    if (!existing) {
-      saveUserWorkspace(demoUser.id, createInitialData(getToday()));
-    }
-  }
-  saveSession(demoUser, true);
-  return demoUser;
 }
 
 export function getStoredSession() {
@@ -219,6 +200,10 @@ export function getStoredSession() {
       sessionStorage.getItem(SESSION_TEMP_KEY) || localStorage.getItem(SESSION_LOCAL_KEY);
     if (!sessionRaw) return null;
     const parsed = JSON.parse(sessionRaw);
+    if (parsed?.isDemo || parsed?.id === 'usr_demo_workspace') {
+      clearSession();
+      return null;
+    }
     if (parsed && parsed.id && parsed.email) {
       return parsed;
     }
