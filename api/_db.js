@@ -14,6 +14,15 @@ export function getDatabaseUrl() {
   );
 }
 
+export function getGoogleClientId() {
+  return (
+    process.env.GOOGLE_CLIENT_ID ||
+    process.env.VITE_GOOGLE_CLIENT_ID ||
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+    ''
+  ).trim();
+}
+
 export function isLocalFileMode() {
   return !getDatabaseUrl() && !process.env.VERCEL;
 }
@@ -37,10 +46,18 @@ export async function getSql() {
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
-        password_salt TEXT NOT NULL,
-        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL DEFAULT '',
+        avatar_url TEXT,
+        google_sub TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
+    `;
+    await sql`
+      ALTER TABLE nudgy_users ADD COLUMN IF NOT EXISTS avatar_url TEXT
+    `;
+    await sql`
+      ALTER TABLE nudgy_users ADD COLUMN IF NOT EXISTS google_sub TEXT
     `;
     await sql`
       CREATE TABLE IF NOT EXISTS nudgy_workspaces (
@@ -96,6 +113,7 @@ export function createPasswordRecord(password) {
 }
 
 export function verifyPasswordRecord(password, salt, storedHash) {
+  if (!salt || !storedHash) return false;
   const candidate = crypto.scryptSync(String(password), salt, 64);
   const storedBuf = Buffer.from(storedHash, 'hex');
   if (candidate.length !== storedBuf.length) return false;

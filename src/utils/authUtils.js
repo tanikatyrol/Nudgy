@@ -6,6 +6,7 @@ const SESSION_LOCAL_KEY = 'nudgy-auth-session-v1';
 const SESSION_TEMP_KEY = 'nudgy-auth-session-temp-v1';
 const WORKSPACE_PREFIX = 'nudgy-workspace-v2:';
 const LEGACY_STORAGE_KEY = 'nudgy-finance-v2';
+const GOOGLE_CLIENT_ID_KEY = 'nudgy-google-client-id';
 
 function isBrowser() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
@@ -120,6 +121,274 @@ function buildStarterWorkspace(starterMode) {
   return createInitialData(getToday());
 }
 
+export function getLocalGoogleClientId() {
+  const buildEnvId =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) || '';
+  if (buildEnvId) return String(buildEnvId).trim();
+  if (!isBrowser()) return '';
+  try {
+    return (localStorage.getItem(GOOGLE_CLIENT_ID_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveLocalGoogleClientId(clientId) {
+  if (!isBrowser()) return;
+  const clean = String(clientId || '').trim();
+  try {
+    if (clean) {
+      localStorage.setItem(GOOGLE_CLIENT_ID_KEY, clean);
+    } else {
+      localStorage.removeItem(GOOGLE_CLIENT_ID_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchAuthConfig() {
+  const localId = getLocalGoogleClientId();
+  try {
+    const res = await fetch('/api/auth', { method: 'GET' });
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        cloudConfigured: Boolean(data?.cloudConfigured),
+        googleClientId: data?.googleClientId || localId || null,
+      };
+    }
+  } catch {
+    // ignore offline
+  }
+  return {
+    cloudConfigured: false,
+    googleClientId: localId || null,
+  };
+}
+
+let gisPromise = null;
+export function loadGoogleIdentityScript() {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Google Sign-In requires a browser environment.'));
+  }
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve(window.google);
+  }
+  if (gisPromise) return gisPromise;
+
+  gisPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-nudgy-gis="1"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(window.google));
+      existing.addEventListener('error', () => {
+        gisPromise = null;
+        reject(new Error('Could not load Google Sign-In script.'));
+      });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.nudgyGis = '1';
+    script.onload = () => {
+      if (window.google?.accounts?.oauth2) {
+        resolve(window.google);
+      } else {
+        gisPromise = null;
+        reject(new Error('Google Identity Services failed to initialize.'));
+      }
+    };
+    script.onerror = () => {
+      gisPromise = null;
+      reject(new Error('Unable to reach accounts.google.com. Check your connection.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisPromise;
+}
+
+export async function completeGoogleSignInWithToken({
+  accessToken,
+  starterMode = 'sample',
+  remember = true,
+}) {
+  const initialWorkspace = buildStarterWorkspace(starterMode);
+
+  // 1. Verify Google token via /api/auth (also persists to Postgres / local dev DB if active)
+  let verifiedProfile = null;
+  try {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'google',
+        accessToken,
+        initialWorkspace,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'Google authentication failed.');
+    }
+    if (data?.cloudConfigured && data?.user) {
+      const sessionUser = {
+        id: data.user.id,
+        name: data.user.name,
+        email: data.user.email,
+        avatar: data.user.avatar || null,
+        provider: 'google',
+        token: data.token,
+      };
+      const ws =
+        data.workspace && data.workspace.salary
+          ? data.workspace
+          : loadUserWorkspace(sessionUser.id);
+      saveLocalCacheWorkspace(sessionUser.id, ws);
+      saveSession(sessionUser, remember);
+      return {
+        user: sessionUser,
+        workspace: ws,
+        isNewUser: Boolean(data.isNewUser),
+      };
+    }
+    if (data?.verifiedGoogleProfile) {
+      verifiedProfile = data.verifiedGoogleProfile;
+    }
+  } catch (err) {
+    if (err?.message && !err.message.includes('Failed to fetch') && !err.message.includes('JSON')) {
+      throw err;
+    }
+  }
+
+  // 2. Direct Google userinfo fallback if serverless endpoint was unreachable
+  if (!verifiedProfile) {
+    const gRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!gRes.ok) {
+      throw new Error('Could not verify Google account credentials.');
+    }
+    const gInfo = await gRes.json();
+    verifiedProfile = {
+      sub: String(gInfo.sub || ''),
+      email: normalizeEmail(gInfo.email),
+      name: String(gInfo.name || gInfo.given_name || gInfo.email.split('@')[0]).trim(),
+      avatar: gInfo.picture || null,
+    };
+  }
+
+  const users = getRegisteredUsers();
+  const existing = users.find((u) => normalizeEmail(u.email) === verifiedProfile.email);
+  let sessionUser;
+  let workspace;
+  let isNewUser = false;
+
+  if (existing) {
+    const updatedList = users.map((u) =>
+      normalizeEmail(u.email) === verifiedProfile.email
+        ? { ...u, avatar: verifiedProfile.avatar || u.avatar || null, googleSub: verifiedProfile.sub }
+        : u
+    );
+    saveRegisteredUsers(updatedList);
+    sessionUser = {
+      id: existing.id,
+      name: existing.name,
+      email: existing.email,
+      avatar: verifiedProfile.avatar || existing.avatar || null,
+      provider: 'google',
+    };
+    workspace = loadUserWorkspace(existing.id);
+  } else {
+    isNewUser = true;
+    const id = userIdFromEmail(verifiedProfile.email);
+    const newUser = {
+      id,
+      name: verifiedProfile.name,
+      email: verifiedProfile.email,
+      passwordHash: '',
+      avatar: verifiedProfile.avatar || null,
+      googleSub: verifiedProfile.sub,
+      provider: 'google',
+      createdAt: new Date().toISOString(),
+    };
+    saveRegisteredUsers([...users, newUser]);
+    saveLocalCacheWorkspace(id, initialWorkspace);
+    sessionUser = {
+      id,
+      name: newUser.name,
+      email: newUser.email,
+      avatar: newUser.avatar,
+      provider: 'google',
+    };
+    workspace = initialWorkspace;
+  }
+
+  saveSession(sessionUser, remember);
+  return { user: sessionUser, workspace, isNewUser };
+}
+
+export async function authenticateWithGoogle({
+  clientId,
+  starterMode = 'sample',
+  remember = true,
+}) {
+  const cleanClientId = String(clientId || '').trim();
+  if (!cleanClientId) {
+    throw new Error('Google Client ID is not configured yet.');
+  }
+
+  const google = await loadGoogleIdentityScript();
+
+  const accessToken = await new Promise((resolve, reject) => {
+    try {
+      const tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: cleanClientId,
+        scope: 'openid email profile',
+        callback: (tokenResponse) => {
+          if (tokenResponse?.error) {
+            reject(
+              new Error(
+                tokenResponse.error_description ||
+                  (tokenResponse.error === 'popup_closed_by_user'
+                    ? 'Google sign-in window was closed.'
+                    : `Google error: ${tokenResponse.error}`)
+              )
+            );
+            return;
+          }
+          if (!tokenResponse?.access_token) {
+            reject(new Error('No access token received from Google.'));
+            return;
+          }
+          resolve(tokenResponse.access_token);
+        },
+        error_callback: (err) => {
+          if (err?.type === 'popup_closed') {
+            reject(new Error('Google sign-in window was closed.'));
+          } else if (err?.type === 'popup_failed_to_open') {
+            reject(new Error('Browser blocked the Google sign-in popup. Please allow popups and try again.'));
+          } else {
+            reject(new Error('Google sign-in was cancelled.'));
+          }
+        },
+      });
+      tokenClient.requestAccessToken({ prompt: 'select_account' });
+    } catch (err) {
+      reject(err);
+    }
+  });
+
+  return completeGoogleSignInWithToken({
+    accessToken,
+    starterMode,
+    remember,
+  });
+}
+
 export async function registerUser({
   name,
   email,
@@ -161,6 +430,7 @@ export async function registerUser({
         id: data.user.id,
         name: data.user.name,
         email: data.user.email,
+        avatar: data.user.avatar || null,
         token: data.token,
       };
       saveLocalCacheWorkspace(sessionUser.id, data.workspace || initialWorkspace);
@@ -227,6 +497,7 @@ export async function authenticateUser({ email, password, remember = true }) {
         id: data.user.id,
         name: data.user.name,
         email: data.user.email,
+        avatar: data.user.avatar || null,
         token: data.token,
       };
       const ws =
@@ -249,6 +520,9 @@ export async function authenticateUser({ email, password, remember = true }) {
   if (!found) {
     throw new Error('Invalid email or password. Please check your credentials or create an account.');
   }
+  if (!found.passwordHash) {
+    throw new Error("This account was created with Google. Please click 'Continue with Google' above.");
+  }
 
   const candidateHash = await hashPassword(cleanEmail, password);
   if (candidateHash !== found.passwordHash) {
@@ -259,6 +533,7 @@ export async function authenticateUser({ email, password, remember = true }) {
     id: found.id,
     name: found.name,
     email: found.email,
+    avatar: found.avatar || null,
   };
   const ws = loadUserWorkspace(publicUser.id);
   saveSession(publicUser, remember);

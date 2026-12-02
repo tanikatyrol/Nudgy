@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Mail,
   Lock,
@@ -14,13 +14,41 @@ import {
   Sun,
   Moon,
   AlertCircle,
+  X,
 } from 'lucide-react';
 import {
   authenticateUser,
+  authenticateWithGoogle,
+  fetchAuthConfig,
+  getLocalGoogleClientId,
   getRegisteredUsers,
   hasLegacyUnsavedData,
   registerUser,
+  saveLocalGoogleClientId,
 } from '../utils/authUtils';
+
+function GoogleLogo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
+  );
+}
 
 export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
   const savedUsers = getRegisteredUsers();
@@ -35,6 +63,23 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
   const [starterMode, setStarterMode] = useState(hasLegacy ? 'legacy' : 'sample');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  const [googleClientId, setGoogleClientId] = useState(() => getLocalGoogleClientId() || '');
+  const [showGoogleSetup, setShowGoogleSetup] = useState(false);
+  const [clientIdDraft, setClientIdDraft] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthConfig().then((cfg) => {
+      if (active && cfg?.googleClientId) {
+        setGoogleClientId(cfg.googleClientId);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -69,6 +114,54 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
     }
   }
 
+  async function runGoogleFlow(activeClientId) {
+    setError('');
+    setGoogleBusy(true);
+    try {
+      const result = await authenticateWithGoogle({
+        clientId: activeClientId,
+        starterMode,
+        remember,
+      });
+      onAuthenticated(
+        result.user,
+        result.workspace,
+        result.isNewUser
+          ? `Google account connected! Welcome, ${result.user.name}.`
+          : `Welcome back, ${result.user.name}!`
+      );
+    } catch (err) {
+      setError(err?.message || 'Could not complete Google sign-in.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
+
+  function handleGoogleClick() {
+    setError('');
+    if (!googleClientId) {
+      setShowGoogleSetup(true);
+      return;
+    }
+    runGoogleFlow(googleClientId);
+  }
+
+  function handleSaveAndConnectClientId(e) {
+    e.preventDefault();
+    const trimmed = clientIdDraft.trim();
+    if (!trimmed.includes('.apps.googleusercontent.com')) {
+      setError('Please enter a valid Google OAuth Client ID ending in .apps.googleusercontent.com');
+      return;
+    }
+    saveLocalGoogleClientId(trimmed);
+    setGoogleClientId(trimmed);
+    setShowGoogleSetup(false);
+    runGoogleFlow(trimmed);
+  }
+
+  const currentOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://nudgy-wheat.vercel.app';
+
   return (
     <div className="auth-page">
       <div className="auth-shell">
@@ -91,8 +184,8 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
             </span>
             <h1>Never miss a bill. Know exactly what&rsquo;s left after payday.</h1>
             <p>
-              Sign in to save your monthly salary schedule, recurring MYR commitments,
-              payment statuses, and custom reminders directly to your account.
+              Sign in with Google or email to save your monthly salary schedule, recurring
+              MYR commitments, payment statuses, and custom reminders directly to your account.
             </p>
           </div>
 
@@ -154,8 +247,8 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
             <h2>{mode === 'signin' ? 'Sign in to Nudgy' : 'Create your account'}</h2>
             <p>
               {mode === 'signin'
-                ? 'Enter your email and password to access your saved salary and monthly bills.'
-                : 'Set up your personal account so all your monthly payments stay saved.'}
+                ? 'Continue with Google or enter your email and password.'
+                : 'Sign up in one click with Google or create an account with your email.'}
             </p>
           </div>
 
@@ -180,6 +273,60 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
             >
               Create Account
             </button>
+          </div>
+
+          <button
+            type="button"
+            className="google-oauth-btn"
+            disabled={busy || googleBusy}
+            onClick={handleGoogleClick}
+          >
+            <GoogleLogo />
+            <span>
+              {googleBusy
+                ? 'Connecting to Google...'
+                : mode === 'signup'
+                ? 'Sign up with Google'
+                : 'Continue with Google'}
+            </span>
+          </button>
+
+          {showGoogleSetup && !googleClientId && (
+            <form className="google-setup-card" onSubmit={handleSaveAndConnectClientId}>
+              <div className="google-setup-head">
+                <strong>Connect Google OAuth Client ID</strong>
+                <button
+                  type="button"
+                  className="google-setup-close"
+                  aria-label="Close setup"
+                  onClick={() => setShowGoogleSetup(false)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <p>
+                Add <code>{currentOrigin}</code> under{' '}
+                <strong>Authorized JavaScript origins</strong> in Google Cloud Console, then set{' '}
+                <code>GOOGLE_CLIENT_ID</code> in Vercel (or paste your Client ID below to use
+                immediately):
+              </p>
+              <div className="google-setup-row">
+                <input
+                  type="text"
+                  placeholder="123456789-abc.apps.googleusercontent.com"
+                  value={clientIdDraft}
+                  onChange={(e) => setClientIdDraft(e.target.value)}
+                  required
+                />
+                <button type="submit" className="primary-btn">
+                  Connect
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="auth-divider">
+            <span>or continue with email</span>
           </div>
 
           {error && (
@@ -320,7 +467,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || googleBusy}
               className="primary-btn auth-submit-btn full-width"
             >
               <span>

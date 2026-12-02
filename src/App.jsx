@@ -648,7 +648,18 @@ export default function App() {
                 setModal({ type: 'account' });
               }}
             >
-              <span className="user-avatar-badge">{userInitial}</span>
+              <span className="user-avatar-badge">
+                {user.avatar ? (
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    className="user-avatar-img"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  userInitial
+                )}
+              </span>
               <span className="sidebar-user-copy">
                 <strong>{user.name}</strong>
                 <small>{user.email}</small>
@@ -828,7 +839,18 @@ export default function App() {
               title="Account & Saved Work"
               onClick={() => setModal({ type: 'account' })}
             >
-              <span className="user-avatar-sm">{userInitial}</span>
+              <span className="user-avatar-sm">
+                {user.avatar ? (
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    className="user-avatar-img"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  userInitial
+                )}
+              </span>
               <span className="header-profile-name">{user.name.split(' ')[0]}</span>
             </button>
 

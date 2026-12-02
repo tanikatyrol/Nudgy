@@ -490,7 +490,16 @@ export function AccountModal({
 
         <div className="modal-header-block">
           <div className="modal-badge-icon teal">
-            <User size={20} />
+            {user?.avatar ? (
+              <img
+                src={user.avatar}
+                alt={user.name}
+                className="user-avatar-img"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <User size={20} />
+            )}
           </div>
           <div>
             <span className="section-eyebrow">SIGNED-IN ACCOUNT</span>
