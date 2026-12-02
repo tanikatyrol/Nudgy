@@ -23,6 +23,7 @@ import {
   getLocalGoogleClientId,
   getRegisteredUsers,
   hasLegacyUnsavedData,
+  loadGoogleIdentityScript,
   registerUser,
   saveLocalGoogleClientId,
 } from '../utils/authUtils';
@@ -71,9 +72,11 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
 
   useEffect(() => {
     let active = true;
+    loadGoogleIdentityScript().catch(() => {});
     fetchAuthConfig().then((cfg) => {
       if (active && cfg?.googleClientId) {
         setGoogleClientId(cfg.googleClientId);
+        setShowGoogleSetup(false);
       }
     });
     return () => {
@@ -137,13 +140,24 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
     }
   }
 
-  function handleGoogleClick() {
+  async function handleGoogleClick() {
     setError('');
-    if (!googleClientId) {
+    let activeId = googleClientId;
+    if (!activeId) {
+      setGoogleBusy(true);
+      const cfg = await fetchAuthConfig();
+      setGoogleBusy(false);
+      if (cfg?.googleClientId) {
+        activeId = cfg.googleClientId;
+        setGoogleClientId(activeId);
+        setShowGoogleSetup(false);
+      }
+    }
+    if (!activeId) {
       setShowGoogleSetup(true);
       return;
     }
-    runGoogleFlow(googleClientId);
+    runGoogleFlow(activeId);
   }
 
   function handleSaveAndConnectClientId(e) {

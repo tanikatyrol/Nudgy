@@ -122,6 +122,9 @@ function buildStarterWorkspace(starterMode) {
 }
 
 export function getLocalGoogleClientId() {
+  const definedId =
+    typeof __NUDGY_GOOGLE_CLIENT_ID__ !== 'undefined' ? __NUDGY_GOOGLE_CLIENT_ID__ : '';
+  if (definedId) return String(definedId).trim();
   const buildEnvId =
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) || '';
   if (buildEnvId) return String(buildEnvId).trim();

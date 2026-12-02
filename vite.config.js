@@ -23,6 +23,11 @@ function nudgyApiDevPlugin() {
 
 export default defineConfig({
   plugins: [react(), nudgyApiDevPlugin()],
+  define: {
+    __NUDGY_GOOGLE_CLIENT_ID__: JSON.stringify(
+      process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || ''
+    ),
+  },
   server: {
     host: '0.0.0.0',
     allowedHosts: true,
