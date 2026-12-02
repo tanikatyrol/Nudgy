@@ -91,7 +91,7 @@ export default function SummaryView({
         id: 'remaining',
         label: 'Remaining / Savings Potential',
         amount: remainingBalance,
-        color: '#10b981',
+        color: '#14b8a6',
       });
     }
     return slices;

@@ -473,7 +473,7 @@ function StatusDonut({ paidAmount, unpaidAmount, overdueAmount, paidCount, total
                 cy="74"
                 r={radius}
                 fill="none"
-                stroke="#10b981"
+                stroke="#0d9488"
                 strokeWidth="14"
                 strokeDasharray={`${paidLen} ${circumference - paidLen}`}
                 strokeDashoffset={0}

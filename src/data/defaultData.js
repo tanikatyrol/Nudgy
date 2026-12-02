@@ -50,8 +50,8 @@ export const CATEGORIES = [
     id: 'Insurance',
     label: 'Insurance & Takaful',
     icon: ShieldCheck,
-    color: '#10b981',
-    tone: 'emerald',
+    color: '#0891b2',
+    tone: 'teal',
   },
   {
     id: 'Personal',

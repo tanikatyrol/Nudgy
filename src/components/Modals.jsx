@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   X,
   Wallet,
@@ -6,6 +6,13 @@ import {
   Trash2,
   Check,
   Sparkles,
+  User,
+  Copy,
+  Download,
+  Upload,
+  LogOut,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { CATEGORIES, CURRENCIES } from '../data/defaultData';
 import {
@@ -13,6 +20,7 @@ import {
   WEEKDAY_NAMES,
   ordinal,
 } from '../utils/dateUtils';
+import { decodeSyncCode, encodeSyncCode } from '../utils/authUtils';
 
 export function PaymentModal({
   payment,
@@ -337,7 +345,7 @@ export function SalaryQuickModal({ salary, onClose, onSave }) {
         </button>
 
         <div className="modal-header-block">
-          <div className="modal-badge-icon emerald">
+          <div className="modal-badge-icon teal">
             <CircleDollarSign size={20} />
           </div>
           <div>
@@ -407,6 +415,219 @@ export function SalaryQuickModal({ salary, onClose, onSave }) {
             Save Salary Details
           </button>
         </form>
+      </div>
+    </div>
+  );
+}
+
+export function AccountModal({
+  user,
+  workspaceData,
+  lastSavedAt,
+  onClose,
+  onUpdateName,
+  onImportWorkspace,
+  onManualSave,
+  onSignOut,
+}) {
+  const [displayName, setDisplayName] = useState(user?.name || '');
+  const [copied, setCopied] = useState(false);
+  const [pasteCode, setPasteCode] = useState('');
+  const [importMsg, setImportMsg] = useState('');
+  const fileInputRef = useRef(null);
+
+  const syncCode = encodeSyncCode(user, workspaceData);
+
+  async function handleCopySyncCode() {
+    try {
+      await navigator.clipboard.writeText(syncCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setImportMsg('Select and copy the Sync Code from the box below.');
+    }
+  }
+
+  function handleApplySyncCode() {
+    try {
+      const parsed = decodeSyncCode(pasteCode);
+      onImportWorkspace(parsed.workspace);
+      setPasteCode('');
+      setImportMsg('Workspace imported and saved to your account!');
+    } catch (err) {
+      setImportMsg(err.message || 'Invalid Sync Code');
+    }
+  }
+
+  function handleDownloadBackup() {
+    const payload = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        user: { name: user?.name, email: user?.email },
+        workspace: workspaceData,
+      },
+      null,
+      2
+    );
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nudgy-backup-${(user?.name || 'account').toLowerCase().replace(/\s+/g, '-')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleUploadFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        const ws = parsed.workspace || parsed;
+        if (!ws?.salary || !Array.isArray(ws?.payments)) {
+          throw new Error('Invalid backup file format.');
+        }
+        onImportWorkspace(ws);
+        setImportMsg('Backup file restored and saved!');
+      } catch (err) {
+        setImportMsg(err.message || 'Could not read backup file.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="account-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="modal-close-btn"
+          aria-label="Close modal"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+
+        <div className="modal-header-block">
+          <div className="modal-badge-icon teal">
+            <User size={20} />
+          </div>
+          <div>
+            <span className="section-eyebrow">ACCOUNT &amp; SAVED WORK</span>
+            <h2 id="account-modal-title">{user?.name}</h2>
+            <small className="account-email-sub">{user?.email}</small>
+          </div>
+        </div>
+
+        <div className="saved-status-box">
+          <CheckCircle2 size={18} />
+          <div>
+            <strong>All work auto-saved to your account</strong>
+            <span>
+              {lastSavedAt
+                ? `Last saved at ${new Date(lastSavedAt).toLocaleTimeString('en-MY', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : 'Synced in real time'}
+            </span>
+          </div>
+          <button type="button" className="secondary-sm-btn" onClick={onManualSave}>
+            Save Now
+          </button>
+        </div>
+
+        {!user?.isDemo && (
+          <form
+            className="account-rename-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (displayName.trim()) onUpdateName(displayName.trim());
+            }}
+          >
+            <div className="field-group">
+              <label htmlFor="acc-display-name">Display Name</label>
+              <div className="inline-input-btn-row">
+                <input
+                  id="acc-display-name"
+                  type="text"
+                  maxLength={50}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                />
+                <button type="submit" className="secondary-btn">
+                  Update
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <div className="sync-section-box">
+          <h4>
+            <RefreshCw size={14} /> Cross-Device Sync &amp; Backup
+          </h4>
+          <p>
+            Moving between your computer and phone? Copy your Sync Code or download a JSON
+            backup to transfer your entire workspace in seconds.
+          </p>
+
+          <div className="sync-btn-grid">
+            <button type="button" className="secondary-btn" onClick={handleCopySyncCode}>
+              <Copy size={15} /> {copied ? 'Sync Code Copied!' : 'Copy Sync Code'}
+            </button>
+            <button type="button" className="secondary-btn" onClick={handleDownloadBackup}>
+              <Download size={15} /> Download Backup
+            </button>
+          </div>
+
+          <div className="paste-sync-row">
+            <input
+              type="text"
+              placeholder="Paste NUDGY2:... code from another device"
+              value={pasteCode}
+              onChange={(e) => setPasteCode(e.target.value)}
+            />
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!pasteCode.trim()}
+              onClick={handleApplySyncCode}
+            >
+              Restore
+            </button>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={handleUploadFile}
+          />
+          <button
+            type="button"
+            className="link-btn"
+            style={{ marginTop: '8px' }}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={13} /> Or upload a .json backup file
+          </button>
+
+          {importMsg && <p className="sync-feedback-msg">{importMsg}</p>}
+        </div>
+
+        <button type="button" className="signout-full-btn" onClick={onSignOut}>
+          <LogOut size={16} /> Sign Out of {user?.name}
+        </button>
       </div>
     </div>
   );

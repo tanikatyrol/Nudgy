@@ -15,6 +15,8 @@ import {
   RotateCcw,
   Check,
   ChevronRight,
+  LogOut,
+  Save,
 } from 'lucide-react';
 import { createInitialData } from './data/defaultData';
 import {
@@ -28,15 +30,26 @@ import {
   getOccurrencesForMonth,
   getToday,
 } from './utils/dateUtils';
+import {
+  clearSession,
+  getStoredSession,
+  loadUserWorkspace,
+  saveUserWorkspace,
+  updateUserProfile,
+} from './utils/authUtils';
+import AuthScreen from './components/AuthScreen';
 import DashboardView from './components/DashboardView';
 import PaymentsView from './components/PaymentsView';
 import CalendarView from './components/CalendarView';
 import SummaryView from './components/SummaryView';
 import SalaryView from './components/SalaryView';
 import RemindersView from './components/RemindersView';
-import { PaymentModal, SalaryQuickModal } from './components/Modals';
+import {
+  AccountModal,
+  PaymentModal,
+  SalaryQuickModal,
+} from './components/Modals';
 
-const STORAGE_KEY = 'nudgy-finance-v2';
 const THEME_KEY = 'nudgy-theme';
 const NOTIFIED_KEY = 'nudgy-notified-v2';
 
@@ -65,20 +78,17 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
+  const [user, setUser] = useState(() => getStoredSession());
+
   const [data, setData] = useState(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.salary && Array.isArray(parsed.payments)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // fall back to initial sample state
+    const existingSession = getStoredSession();
+    if (existingSession?.id) {
+      return loadUserWorkspace(existingSession.id);
     }
     return createInitialData(getToday());
   });
+
+  const [lastSavedAt, setLastSavedAt] = useState(() => data?.updatedAt || null);
 
   const [theme, setTheme] = useState(() => {
     try {
@@ -94,7 +104,7 @@ export default function App() {
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [bellDrawerOpen, setBellDrawerOpen] = useState(false);
-  const [modal, setModal] = useState(null); // { type: 'payment', payment?, occurrenceKey?, initialDay? } | { type: 'salary' }
+  const [modal, setModal] = useState(null);
   const [toast, setToast] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -105,21 +115,19 @@ export default function App() {
     return Notification.permission;
   });
 
-  // Persist app state
+  // Auto-save signed-in user's workspace whenever `data` changes
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [data]);
+    if (!user?.id) return;
+    const ts = saveUserWorkspace(user.id, data);
+    if (ts) setLastSavedAt(ts);
+  }, [user?.id, data]);
 
   // Apply and persist light/dark mode
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0b1120' : '#f4f7f9');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#07131a' : '#f2f7f8');
     }
     try {
       localStorage.setItem(THEME_KEY, theme);
@@ -138,6 +146,36 @@ export default function App() {
   const showToast = (message, tone = 'default') => {
     setToast({ message, tone, id: Date.now() });
   };
+
+  function handleAuthenticated(authenticatedUser, welcomeMessage) {
+    const loaded = loadUserWorkspace(authenticatedUser.id);
+    setData(loaded);
+    setUser(authenticatedUser);
+    setActiveTab('Dashboard');
+    setSelectedMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    if (welcomeMessage) {
+      showToast(welcomeMessage);
+    }
+  }
+
+  function handleSignOut() {
+    if (user?.id) {
+      saveUserWorkspace(user.id, data);
+    }
+    clearSession();
+    setModal(null);
+    setMobileMenuOpen(false);
+    setBellDrawerOpen(false);
+    setUser(null);
+    showToast('Signed out — your work is safely saved');
+  }
+
+  function handleManualSave() {
+    if (!user?.id) return;
+    const ts = saveUserWorkspace(user.id, data);
+    if (ts) setLastSavedAt(ts);
+    showToast(`All changes saved to ${user.email}`);
+  }
 
   const currency = data.salary?.currency || 'MYR';
   const currentMonthDate = useMemo(
@@ -193,7 +231,7 @@ export default function App() {
 
   // Browser Web Notification dispatcher for due/3d/1d/payday reminders
   useEffect(() => {
-    if (notificationPermission !== 'granted') return;
+    if (!user || notificationPermission !== 'granted') return;
     const todayISO = formatDateISO(today);
     let sentMap = {};
     try {
@@ -204,7 +242,7 @@ export default function App() {
 
     let updated = false;
     for (const alert of reminders.alerts) {
-      const dedupeKey = `${todayISO}::${alert.id}`;
+      const dedupeKey = `${todayISO}::${user.id}::${alert.id}`;
       if (!sentMap[dedupeKey]) {
         try {
           new Notification(`Nudgy · ${alert.badge}`, {
@@ -228,7 +266,26 @@ export default function App() {
         // ignore
       }
     }
-  }, [reminders.alerts, notificationPermission, today]);
+  }, [user, reminders.alerts, notificationPermission, today]);
+
+  // If no user session is active, render Sign In / Create Account screen
+  if (!user) {
+    return (
+      <>
+        <AuthScreen
+          theme={theme}
+          onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          onAuthenticated={handleAuthenticated}
+        />
+        {toast && (
+          <div className="toast-banner" role="status" aria-live="polite">
+            <CheckCircle2 size={17} />
+            <span>{toast.message}</span>
+          </div>
+        )}
+      </>
+    );
+  }
 
   async function handleEnableNotifications() {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -273,7 +330,7 @@ export default function App() {
       } else {
         nextPaid[occurrenceKey] = { paidAt: formatDateISO(today) };
       }
-      showToast(wasPaid ? 'Marked payment as unpaid' : 'Payment marked as paid!');
+      showToast(wasPaid ? 'Marked payment as unpaid' : 'Payment marked as paid & saved!');
       return {
         ...prev,
         paidOccurrences: nextPaid,
@@ -288,7 +345,6 @@ export default function App() {
       id: paymentPayload.id || makeId('pay'),
     };
 
-    // Determine target month occurrences to sync paid status from modal
     const targetYear =
       activeTab === 'Payments' || activeTab === 'Calendar'
         ? selectedMonth.getFullYear()
@@ -337,7 +393,7 @@ export default function App() {
     });
 
     setModal(null);
-    showToast(isUpdate ? `Updated "${savedPayment.name}"` : `Added "${savedPayment.name}"`);
+    showToast(isUpdate ? `Saved changes to "${savedPayment.name}"` : `Added & saved "${savedPayment.name}"`);
   }
 
   function handleDeletePayment(paymentId) {
@@ -371,7 +427,7 @@ export default function App() {
       },
     }));
     setModal(null);
-    showToast('Salary settings saved');
+    showToast('Salary settings saved to your account');
   }
 
   function handleConfirmSalaryReceived() {
@@ -395,7 +451,7 @@ export default function App() {
         history: [entry, ...(prev.salary.history || [])],
       },
     }));
-    showToast('Salary payment recorded in history!');
+    showToast('Salary payment recorded & saved!');
   }
 
   function handleAddSalaryRecord(entry) {
@@ -407,7 +463,7 @@ export default function App() {
         history: [entry, ...(prev.salary.history || [])],
       },
     }));
-    showToast('Salary record added');
+    showToast('Salary record added & saved');
   }
 
   function handleDeleteSalaryRecord(recordId) {
@@ -476,6 +532,7 @@ export default function App() {
   }
 
   const activeNavMeta = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+  const userInitial = (user.name || user.email || 'U').charAt(0).toUpperCase();
 
   return (
     <div className="app-layout">
@@ -552,6 +609,34 @@ export default function App() {
             <small>{formatMoney(salaryInfo.expectedAmount, currency)}</small>
           </div>
 
+          {/* Signed-in User Profile Card */}
+          <div className="sidebar-user-card">
+            <button
+              type="button"
+              className="sidebar-user-main"
+              title="Account & Saved Backup"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setModal({ type: 'account' });
+              }}
+            >
+              <span className="user-avatar-badge">{userInitial}</span>
+              <span className="sidebar-user-copy">
+                <strong>{user.name}</strong>
+                <small>{user.email}</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-signout-icon"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={handleSignOut}
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
+
           <div className="sidebar-utility-row">
             <button
               type="button"
@@ -559,7 +644,7 @@ export default function App() {
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             >
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-              <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
             </button>
 
             {!confirmReset ? (
@@ -620,7 +705,16 @@ export default function App() {
           </div>
 
           <div className="header-right">
-            <span className="currency-badge">{currency}</span>
+            {/* Save Work Button */}
+            <button
+              type="button"
+              className="save-work-pill"
+              title="Save all work to your account"
+              onClick={handleManualSave}
+            >
+              <Save size={14} />
+              <span>Save</span>
+            </button>
 
             <button
               type="button"
@@ -699,6 +793,16 @@ export default function App() {
                 </>
               )}
             </div>
+
+            <button
+              type="button"
+              className="header-profile-chip"
+              title="Account & Saved Work"
+              onClick={() => setModal({ type: 'account' })}
+            >
+              <span className="user-avatar-sm">{userInitial}</span>
+              <span className="header-profile-name">{user.name.split(' ')[0]}</span>
+            </button>
 
             <button
               type="button"
@@ -842,6 +946,26 @@ export default function App() {
           salary={data.salary}
           onClose={() => setModal(null)}
           onSave={handleSaveSalary}
+        />
+      )}
+
+      {modal?.type === 'account' && (
+        <AccountModal
+          user={user}
+          workspaceData={data}
+          lastSavedAt={lastSavedAt}
+          onClose={() => setModal(null)}
+          onUpdateName={(nextName) => {
+            const updated = updateUserProfile(user.id, { name: nextName });
+            setUser((prev) => ({ ...prev, name: updated?.name || nextName }));
+            showToast('Display name updated');
+          }}
+          onImportWorkspace={(importedWs) => {
+            setData(importedWs);
+            showToast('Workspace restored & saved to your account!');
+          }}
+          onManualSave={handleManualSave}
+          onSignOut={handleSignOut}
         />
       )}
 
