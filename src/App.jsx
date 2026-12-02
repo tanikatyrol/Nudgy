@@ -1,0 +1,857 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  LayoutDashboard,
+  Wallet,
+  Calendar as CalendarIcon,
+  PieChart,
+  CircleDollarSign,
+  Bell,
+  Plus,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  CheckCircle2,
+  RotateCcw,
+  Check,
+  ChevronRight,
+} from 'lucide-react';
+import { createInitialData } from './data/defaultData';
+import {
+  clampDate,
+  formatDateISO,
+  formatMoney,
+  formatMonthKey,
+  getActiveReminders,
+  getBillsBeforePayday,
+  getNextSalaryInfo,
+  getOccurrencesForMonth,
+  getToday,
+} from './utils/dateUtils';
+import DashboardView from './components/DashboardView';
+import PaymentsView from './components/PaymentsView';
+import CalendarView from './components/CalendarView';
+import SummaryView from './components/SummaryView';
+import SalaryView from './components/SalaryView';
+import RemindersView from './components/RemindersView';
+import { PaymentModal, SalaryQuickModal } from './components/Modals';
+
+const STORAGE_KEY = 'nudgy-finance-v2';
+const THEME_KEY = 'nudgy-theme';
+const NOTIFIED_KEY = 'nudgy-notified-v2';
+
+function makeId(prefix = 'id') {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+const NAV_ITEMS = [
+  { id: 'Dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'Payments', label: 'Payments', icon: Wallet },
+  { id: 'Calendar', label: 'Calendar', icon: CalendarIcon },
+  { id: 'Summary', label: 'Financial Summary', icon: PieChart },
+  { id: 'Salary', label: 'Salary', icon: CircleDollarSign },
+  { id: 'Reminders', label: 'Reminders', icon: Bell, showBadge: true },
+];
+
+export default function App() {
+  const [today, setToday] = useState(() => getToday());
+
+  // Refresh `today` across midnight if app stays open
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = getToday();
+      setToday((prev) => (formatDateISO(prev) !== formatDateISO(next) ? next : prev));
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const [data, setData] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.salary && Array.isArray(parsed.payments)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fall back to initial sample state
+    }
+    return createInitialData(getToday());
+  });
+
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) || 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const [activeTab, setActiveTab] = useState('Dashboard');
+  const [selectedMonth, setSelectedMonth] = useState(
+    () => new Date(today.getFullYear(), today.getMonth(), 1)
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [bellDrawerOpen, setBellDrawerOpen] = useState(false);
+  const [modal, setModal] = useState(null); // { type: 'payment', payment?, occurrenceKey?, initialDay? } | { type: 'salary' }
+  const [toast, setToast] = useState(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const [notificationPermission, setNotificationPermission] = useState(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      return 'unsupported';
+    }
+    return Notification.permission;
+  });
+
+  // Persist app state
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [data]);
+
+  // Apply and persist light/dark mode
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0b1120' : '#f4f7f9');
+    }
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  // Auto-hide toast notifications
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const showToast = (message, tone = 'default') => {
+    setToast({ message, tone, id: Date.now() });
+  };
+
+  const currency = data.salary?.currency || 'MYR';
+  const currentMonthDate = useMemo(
+    () => new Date(today.getFullYear(), today.getMonth(), 1),
+    [today]
+  );
+  const currentMonthKey = formatMonthKey(today.getFullYear(), today.getMonth());
+
+  const salaryInfo = useMemo(
+    () => getNextSalaryInfo(data.salary, today),
+    [data.salary, today]
+  );
+
+  const currentOccurrences = useMemo(
+    () =>
+      getOccurrencesForMonth(
+        data.payments,
+        data.paidOccurrences,
+        today.getFullYear(),
+        today.getMonth(),
+        today
+      ),
+    [data.payments, data.paidOccurrences, today]
+  );
+
+  const billsBeforePayday = useMemo(
+    () =>
+      getBillsBeforePayday(
+        data.payments,
+        data.paidOccurrences,
+        salaryInfo.nextDate,
+        today
+      ),
+    [data.payments, data.paidOccurrences, salaryInfo.nextDate, today]
+  );
+
+  const reminders = useMemo(
+    () =>
+      getActiveReminders(
+        data.payments,
+        data.paidOccurrences,
+        data.salary,
+        data.reminderPrefs,
+        today
+      ),
+    [data.payments, data.paidOccurrences, data.salary, data.reminderPrefs, today]
+  );
+
+  const salaryReceivedThisMonth = useMemo(
+    () => (data.salary?.history || []).some((h) => h.monthKey === currentMonthKey),
+    [data.salary, currentMonthKey]
+  );
+
+  // Browser Web Notification dispatcher for due/3d/1d/payday reminders
+  useEffect(() => {
+    if (notificationPermission !== 'granted') return;
+    const todayISO = formatDateISO(today);
+    let sentMap = {};
+    try {
+      sentMap = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '{}');
+    } catch {
+      sentMap = {};
+    }
+
+    let updated = false;
+    for (const alert of reminders.alerts) {
+      const dedupeKey = `${todayISO}::${alert.id}`;
+      if (!sentMap[dedupeKey]) {
+        try {
+          new Notification(`Nudgy · ${alert.badge}`, {
+            body: `${alert.title} — ${alert.message}`,
+          });
+          sentMap[dedupeKey] = true;
+          updated = true;
+        } catch {
+          // ignore if blocked by iframe/OS
+        }
+      }
+    }
+
+    if (updated) {
+      const pruned = Object.fromEntries(
+        Object.entries(sentMap).filter(([k]) => k.startsWith(todayISO))
+      );
+      try {
+        localStorage.setItem(NOTIFIED_KEY, JSON.stringify(pruned));
+      } catch {
+        // ignore
+      }
+    }
+  }, [reminders.alerts, notificationPermission, today]);
+
+  async function handleEnableNotifications() {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      showToast('In-app reminders are active (Browser Push API unsupported here)');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setNotificationPermission(perm);
+      if (perm === 'granted') {
+        showToast('Browser notifications enabled!');
+      } else {
+        showToast('Permission not granted — in-app reminders remain active');
+      }
+    } catch {
+      showToast('In-app reminders remain active');
+    }
+  }
+
+  function handleSendTestNotification() {
+    if (notificationPermission === 'granted' && 'Notification' in window) {
+      try {
+        new Notification('Nudgy Reminder Test', {
+          body: `Next payday (${formatMoney(salaryInfo.expectedAmount, currency)}) arrives in ${salaryInfo.daysUntil} days!`,
+        });
+      } catch {
+        // fallback to toast
+      }
+    }
+    showToast(
+      `Test Reminder: ${reminders.alerts.length} active alert(s) · Payday in ${salaryInfo.daysUntil} days!`
+    );
+  }
+
+  function handleTogglePaid(occurrenceKey) {
+    setData((prev) => {
+      const nextPaid = { ...(prev.paidOccurrences || {}) };
+      const wasPaid = Boolean(nextPaid[occurrenceKey]);
+      if (wasPaid) {
+        delete nextPaid[occurrenceKey];
+      } else {
+        nextPaid[occurrenceKey] = { paidAt: formatDateISO(today) };
+      }
+      showToast(wasPaid ? 'Marked payment as unpaid' : 'Payment marked as paid!');
+      return {
+        ...prev,
+        paidOccurrences: nextPaid,
+      };
+    });
+  }
+
+  function handleSavePayment(paymentPayload, markPaidForView) {
+    const isUpdate = Boolean(paymentPayload.id);
+    const savedPayment = {
+      ...paymentPayload,
+      id: paymentPayload.id || makeId('pay'),
+    };
+
+    // Determine target month occurrences to sync paid status from modal
+    const targetYear =
+      activeTab === 'Payments' || activeTab === 'Calendar'
+        ? selectedMonth.getFullYear()
+        : today.getFullYear();
+    const targetMonth =
+      activeTab === 'Payments' || activeTab === 'Calendar'
+        ? selectedMonth.getMonth()
+        : today.getMonth();
+
+    setData((prev) => {
+      const nextPayments = isUpdate
+        ? prev.payments.map((p) => (p.id === savedPayment.id ? savedPayment : p))
+        : [...prev.payments, savedPayment];
+
+      const nextPaid = { ...(prev.paidOccurrences || {}) };
+      const occsForSaved = getOccurrencesForMonth(
+        [savedPayment],
+        nextPaid,
+        targetYear,
+        targetMonth,
+        today
+      );
+
+      if (modal?.occurrenceKey) {
+        if (markPaidForView) {
+          nextPaid[modal.occurrenceKey] = { paidAt: formatDateISO(today) };
+        } else {
+          delete nextPaid[modal.occurrenceKey];
+        }
+      } else {
+        for (const occ of occsForSaved) {
+          if (markPaidForView) {
+            nextPaid[occ.occurrenceKey] = { paidAt: formatDateISO(today) };
+          } else {
+            delete nextPaid[occ.occurrenceKey];
+          }
+        }
+      }
+
+      return {
+        ...prev,
+        isSample: false,
+        payments: nextPayments,
+        paidOccurrences: nextPaid,
+      };
+    });
+
+    setModal(null);
+    showToast(isUpdate ? `Updated "${savedPayment.name}"` : `Added "${savedPayment.name}"`);
+  }
+
+  function handleDeletePayment(paymentId) {
+    setData((prev) => {
+      const target = prev.payments.find((p) => p.id === paymentId);
+      const nextPaid = Object.fromEntries(
+        Object.entries(prev.paidOccurrences || {}).filter(
+          ([k]) => !k.startsWith(`${paymentId}::`)
+        )
+      );
+      if (target) {
+        showToast(`Deleted "${target.name}"`);
+      }
+      return {
+        ...prev,
+        isSample: false,
+        payments: prev.payments.filter((p) => p.id !== paymentId),
+        paidOccurrences: nextPaid,
+      };
+    });
+    setModal(null);
+  }
+
+  function handleSaveSalary(nextSalary) {
+    setData((prev) => ({
+      ...prev,
+      isSample: false,
+      salary: {
+        ...prev.salary,
+        ...nextSalary,
+      },
+    }));
+    setModal(null);
+    showToast('Salary settings saved');
+  }
+
+  function handleConfirmSalaryReceived() {
+    if (salaryReceivedThisMonth) {
+      showToast('This month’s salary is already logged');
+      return;
+    }
+    const payDate = clampDate(today.getFullYear(), today.getMonth(), data.salary.day);
+    const entry = {
+      id: makeId('sal-hist'),
+      dateISO: formatDateISO(today < payDate ? today : payDate),
+      monthKey: currentMonthKey,
+      amount: Number(data.salary.amount) || 0,
+      note: 'Monthly salary received',
+      status: 'Received',
+    };
+    setData((prev) => ({
+      ...prev,
+      salary: {
+        ...prev.salary,
+        history: [entry, ...(prev.salary.history || [])],
+      },
+    }));
+    showToast('Salary payment recorded in history!');
+  }
+
+  function handleAddSalaryRecord(entry) {
+    setData((prev) => ({
+      ...prev,
+      isSample: false,
+      salary: {
+        ...prev.salary,
+        history: [entry, ...(prev.salary.history || [])],
+      },
+    }));
+    showToast('Salary record added');
+  }
+
+  function handleDeleteSalaryRecord(recordId) {
+    setData((prev) => ({
+      ...prev,
+      salary: {
+        ...prev.salary,
+        history: (prev.salary.history || []).filter((r) => r.id !== recordId),
+      },
+    }));
+    showToast('Salary record removed');
+  }
+
+  function handleUpdateSavingsTarget(pct) {
+    setData((prev) => ({
+      ...prev,
+      salary: {
+        ...prev.salary,
+        savingsTargetPercent: pct,
+      },
+    }));
+  }
+
+  function handleUpdateReminderPrefs(nextPrefs) {
+    setData((prev) => ({
+      ...prev,
+      reminderPrefs: nextPrefs,
+    }));
+  }
+
+  function handleResetSampleData() {
+    const fresh = createInitialData(today);
+    setData(fresh);
+    setSelectedMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setConfirmReset(false);
+    showToast('Sample MYR data restored');
+  }
+
+  function openEditPaymentModal(payment, occurrenceKey) {
+    let initialIsPaid = false;
+    if (occurrenceKey) {
+      initialIsPaid = Boolean(data.paidOccurrences?.[occurrenceKey]);
+    } else if (payment) {
+      const mOccs = getOccurrencesForMonth(
+        [payment],
+        data.paidOccurrences,
+        today.getFullYear(),
+        today.getMonth(),
+        today
+      );
+      initialIsPaid = mOccs.length > 0 && mOccs.every((o) => o.isPaid);
+    }
+    setModal({
+      type: 'payment',
+      payment,
+      occurrenceKey,
+      initialIsPaid,
+    });
+  }
+
+  function navigateTo(tabId) {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
+    setBellDrawerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  const activeNavMeta = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+
+  return (
+    <div className="app-layout">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="mobile-overlay"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Sidebar Navigation */}
+      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+        <div className="sidebar-brand">
+          <div className="brand-logo">N</div>
+          <div className="brand-text">
+            <strong>
+              Nudgy<span>.</span>
+            </strong>
+            <small>Salary &amp; Bills Assistant</small>
+          </div>
+          <button
+            type="button"
+            className="mobile-close-btn"
+            aria-label="Close navigation"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="sidebar-quick-add"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setModal({ type: 'payment', initialIsPaid: false });
+          }}
+        >
+          <Plus size={16} /> New Payment
+        </button>
+
+        <div className="sidebar-section-label">NAVIGATION</div>
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isSelected = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`sidebar-link ${isSelected ? 'active' : ''}`}
+                onClick={() => navigateTo(item.id)}
+              >
+                <Icon size={18} />
+                <span>{item.label}</span>
+                {item.showBadge && reminders.alerts.length > 0 && (
+                  <span className="nav-alert-badge">{reminders.alerts.length}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-payday-mini">
+            <span className="mini-eyebrow">NEXT PAYDAY</span>
+            <strong>
+              {salaryInfo.daysUntil === 0
+                ? 'Arrives Today!'
+                : `In ${salaryInfo.daysUntil} ${salaryInfo.daysUntil === 1 ? 'day' : 'days'}`}
+            </strong>
+            <small>{formatMoney(salaryInfo.expectedAmount, currency)}</small>
+          </div>
+
+          <div className="sidebar-utility-row">
+            <button
+              type="button"
+              className="utility-btn"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+            </button>
+
+            {!confirmReset ? (
+              <button
+                type="button"
+                className="utility-btn subtle"
+                title="Restore initial sample bills and salary"
+                onClick={() => setConfirmReset(true)}
+              >
+                <RotateCcw size={14} />
+                <span>Sample</span>
+              </button>
+            ) : (
+              <div className="reset-inline-confirm">
+                <button
+                  type="button"
+                  className="confirm-del-yes"
+                  onClick={handleResetSampleData}
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  className="confirm-del-no"
+                  onClick={() => setConfirmReset(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="main-wrapper">
+        <header className="top-header">
+          <div className="header-left">
+            <button
+              type="button"
+              className="hamburger-btn"
+              aria-label="Open menu"
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <Menu size={20} />
+            </button>
+            <div className="page-heading">
+              <h1>{activeNavMeta.label}</h1>
+              <span className="header-date-label">
+                {today.toLocaleDateString('en-MY', {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })}
+              </span>
+            </div>
+          </div>
+
+          <div className="header-right">
+            <span className="currency-badge">{currency}</span>
+
+            <button
+              type="button"
+              className="header-icon-btn"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+
+            <div className="bell-dropdown-anchor">
+              <button
+                type="button"
+                className="header-icon-btn"
+                aria-label="Open reminders"
+                onClick={() => setBellDrawerOpen(!bellDrawerOpen)}
+              >
+                <Bell size={18} />
+                {reminders.alerts.length > 0 && (
+                  <span className="bell-count">{reminders.alerts.length}</span>
+                )}
+              </button>
+
+              {bellDrawerOpen && (
+                <>
+                  <div
+                    className="transparent-clickaway"
+                    onClick={() => setBellDrawerOpen(false)}
+                  />
+                  <div className="bell-popover" role="dialog" aria-label="Active reminders">
+                    <div className="bell-popover-head">
+                      <strong>Reminders ({reminders.alerts.length})</strong>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => navigateTo('Reminders')}
+                      >
+                        Manage All <ChevronRight size={13} />
+                      </button>
+                    </div>
+
+                    {reminders.alerts.length === 0 ? (
+                      <div className="bell-empty">
+                        <CheckCircle2 size={20} />
+                        <span>All caught up! No urgent alerts today.</span>
+                      </div>
+                    ) : (
+                      <div className="bell-items">
+                        {reminders.alerts.slice(0, 5).map((alert) => (
+                          <div key={alert.id} className="bell-item">
+                            <div className="bell-item-info">
+                              <span className={`status-pill ${alert.severity}`}>
+                                {alert.badge}
+                              </span>
+                              <strong>{alert.title}</strong>
+                              <small>{alert.message}</small>
+                            </div>
+                            {alert.occurrence && (
+                              <button
+                                type="button"
+                                className="bell-pay-btn"
+                                title="Mark as paid"
+                                onClick={() =>
+                                  handleTogglePaid(alert.occurrence.occurrenceKey)
+                                }
+                              >
+                                <Check size={14} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="primary-btn header-add-btn"
+              onClick={() => setModal({ type: 'payment', initialIsPaid: false })}
+            >
+              <Plus size={16} />
+              <span>Add Payment</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="page-content">
+          {activeTab === 'Dashboard' && (
+            <DashboardView
+              salary={data.salary}
+              salaryInfo={salaryInfo}
+              currentMonthDate={currentMonthDate}
+              currentOccurrences={currentOccurrences}
+              billsBeforePayday={billsBeforePayday}
+              reminders={reminders}
+              isSample={data.isSample}
+              onDismissSample={() => setData((d) => ({ ...d, isSample: false }))}
+              onEditSalary={() => setModal({ type: 'salary' })}
+              onConfirmSalaryReceived={handleConfirmSalaryReceived}
+              salaryReceivedThisMonth={salaryReceivedThisMonth}
+              onAddPayment={() => setModal({ type: 'payment', initialIsPaid: false })}
+              onEditPayment={(payment) => openEditPaymentModal(payment)}
+              onTogglePaid={handleTogglePaid}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {activeTab === 'Payments' && (
+            <PaymentsView
+              payments={data.payments}
+              paidOccurrences={data.paidOccurrences}
+              selectedMonth={selectedMonth}
+              onChangeMonth={setSelectedMonth}
+              today={today}
+              currency={currency}
+              onAddPayment={() => setModal({ type: 'payment', initialIsPaid: false })}
+              onEditPayment={(payment, occKey) => openEditPaymentModal(payment, occKey)}
+              onDeletePayment={handleDeletePayment}
+              onTogglePaid={handleTogglePaid}
+            />
+          )}
+
+          {activeTab === 'Calendar' && (
+            <CalendarView
+              salary={data.salary}
+              payments={data.payments}
+              paidOccurrences={data.paidOccurrences}
+              selectedMonth={selectedMonth}
+              onChangeMonth={setSelectedMonth}
+              today={today}
+              onTogglePaid={handleTogglePaid}
+              onAddPaymentOnDay={(dateObj) =>
+                setModal({
+                  type: 'payment',
+                  initialDay: dateObj.getDate(),
+                  initialIsPaid: false,
+                })
+              }
+              onEditPayment={(payment, occKey) => openEditPaymentModal(payment, occKey)}
+            />
+          )}
+
+          {activeTab === 'Summary' && (
+            <SummaryView
+              salary={data.salary}
+              payments={data.payments}
+              paidOccurrences={data.paidOccurrences}
+              selectedMonth={selectedMonth}
+              onChangeMonth={setSelectedMonth}
+              today={today}
+              onUpdateSavingsTarget={handleUpdateSavingsTarget}
+            />
+          )}
+
+          {activeTab === 'Salary' && (
+            <SalaryView
+              salary={data.salary}
+              salaryInfo={salaryInfo}
+              today={today}
+              onSaveSalary={handleSaveSalary}
+              onAddSalaryRecord={handleAddSalaryRecord}
+              onDeleteSalaryRecord={handleDeleteSalaryRecord}
+            />
+          )}
+
+          {activeTab === 'Reminders' && (
+            <RemindersView
+              reminders={reminders}
+              reminderPrefs={data.reminderPrefs || {}}
+              onUpdateReminderPrefs={handleUpdateReminderPrefs}
+              notificationPermission={notificationPermission}
+              onEnableNotifications={handleEnableNotifications}
+              onSendTestNotification={handleSendTestNotification}
+              onTogglePaid={handleTogglePaid}
+              onConfirmSalaryReceived={handleConfirmSalaryReceived}
+              currency={currency}
+            />
+          )}
+        </main>
+
+        {/* Mobile Bottom Tab Bar */}
+        <nav className="mobile-bottom-nav" aria-label="Mobile quick navigation">
+          {NAV_ITEMS.slice(0, 5).map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`mob-tab ${activeTab === item.id ? 'active' : ''}`}
+                onClick={() => navigateTo(item.id)}
+              >
+                <Icon size={19} />
+                <span>{item.id === 'Summary' ? 'Summary' : item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Modals */}
+      {modal?.type === 'payment' && (
+        <PaymentModal
+          payment={modal.payment}
+          initialDay={modal.initialDay}
+          initialIsPaid={modal.initialIsPaid}
+          currency={currency}
+          onClose={() => setModal(null)}
+          onSave={handleSavePayment}
+          onDelete={handleDeletePayment}
+        />
+      )}
+
+      {modal?.type === 'salary' && (
+        <SalaryQuickModal
+          salary={data.salary}
+          onClose={() => setModal(null)}
+          onSave={handleSaveSalary}
+        />
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="toast-banner" role="status" aria-live="polite">
+          <CheckCircle2 size={17} />
+          <span>{toast.message}</span>
+        </div>
+      )}
+    </div>
+  );
+}

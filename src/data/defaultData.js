@@ -1,0 +1,230 @@
+import {
+  Home,
+  Car,
+  Zap,
+  Wifi,
+  Tv,
+  ShieldCheck,
+  Heart,
+  Wallet,
+} from 'lucide-react';
+import { clampDate, formatDateISO, formatMonthKey, getToday } from '../utils/dateUtils';
+
+export const CATEGORIES = [
+  {
+    id: 'Housing',
+    label: 'Housing',
+    icon: Home,
+    color: '#2563eb',
+    tone: 'blue',
+  },
+  {
+    id: 'Loans',
+    label: 'Loans & Financing',
+    icon: Car,
+    color: '#6366f1',
+    tone: 'indigo',
+  },
+  {
+    id: 'Utilities',
+    label: 'Utilities',
+    icon: Zap,
+    color: '#f59e0b',
+    tone: 'amber',
+  },
+  {
+    id: 'Internet & Phone',
+    label: 'Internet & Phone',
+    icon: Wifi,
+    color: '#0ea5e9',
+    tone: 'sky',
+  },
+  {
+    id: 'Subscriptions',
+    label: 'Subscriptions',
+    icon: Tv,
+    color: '#8b5cf6',
+    tone: 'violet',
+  },
+  {
+    id: 'Insurance',
+    label: 'Insurance & Takaful',
+    icon: ShieldCheck,
+    color: '#10b981',
+    tone: 'emerald',
+  },
+  {
+    id: 'Personal',
+    label: 'Personal & Lifestyle',
+    icon: Heart,
+    color: '#ec4899',
+    tone: 'pink',
+  },
+  {
+    id: 'Other',
+    label: 'Other',
+    icon: Wallet,
+    color: '#64748b',
+    tone: 'slate',
+  },
+];
+
+export const CATEGORY_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
+
+export function getCategoryMeta(categoryId) {
+  return CATEGORY_MAP[categoryId] || CATEGORY_MAP.Other;
+}
+
+export const CURRENCIES = [
+  { code: 'MYR', label: 'MYR (RM) — Malaysian Ringgit' },
+  { code: 'SGD', label: 'SGD (S$) — Singapore Dollar' },
+  { code: 'USD', label: 'USD ($) — US Dollar' },
+  { code: 'GBP', label: 'GBP (£) — British Pound' },
+  { code: 'EUR', label: 'EUR (€) — Euro' },
+  { code: 'AUD', label: 'AUD (A$) — Australian Dollar' },
+];
+
+export function createInitialData(today = getToday()) {
+  const currentMonthKey = formatMonthKey(today.getFullYear(), today.getMonth());
+
+  // Build 3 realistic previous salary history entries relative to `today`
+  const salaryHistory = [1, 2, 3].map((monthsAgo) => {
+    const payDate = clampDate(today.getFullYear(), today.getMonth() - monthsAgo, 25);
+    const mKey = formatMonthKey(payDate.getFullYear(), payDate.getMonth());
+    const isBonusMonth = monthsAgo === 3;
+    return {
+      id: `sal-hist-${monthsAgo}`,
+      dateISO: formatDateISO(payDate),
+      monthKey: mKey,
+      amount: isBonusMonth ? 6400 : 6000,
+      note: isBonusMonth ? 'Monthly salary + quarterly allowance' : 'Monthly salary credited',
+      status: 'Received',
+    };
+  });
+
+  const payments = [
+    {
+      id: 'pay-condo-maint',
+      name: 'Condo Maintenance',
+      amount: 180,
+      dueDay: 1,
+      category: 'Housing',
+      frequency: 'monthly',
+      notes: 'JMB management & sinking fund',
+    },
+    {
+      id: 'pay-water',
+      name: 'Water Bill (Air Selangor)',
+      amount: 38,
+      dueDay: 1,
+      category: 'Utilities',
+      frequency: 'monthly',
+      notes: 'Paid via JomPAY auto-billing',
+    },
+    {
+      id: 'pay-electricity',
+      name: 'Electricity (TNB)',
+      amount: 165,
+      dueDay: 1,
+      category: 'Utilities',
+      frequency: 'monthly',
+      notes: 'Tenaga Nasional residential meter',
+    },
+    {
+      id: 'pay-cloud',
+      name: 'Cloud & Productivity',
+      amount: 45,
+      dueDay: 2,
+      category: 'Subscriptions',
+      frequency: 'monthly',
+      notes: 'iCloud+ 2TB & Google Workspace',
+    },
+    {
+      id: 'pay-streaming',
+      name: 'Streaming Bundle',
+      amount: 55,
+      dueDay: 3,
+      category: 'Subscriptions',
+      frequency: 'monthly',
+      notes: 'Netflix Standard & Spotify Duo',
+    },
+    {
+      id: 'pay-car-loan',
+      name: 'Car Loan',
+      amount: 850,
+      dueDay: 5,
+      category: 'Loans',
+      frequency: 'monthly',
+      notes: 'Maybank Hire Purchase · Auto-debit',
+    },
+    {
+      id: 'pay-house-loan',
+      name: 'House Loan',
+      amount: 1200,
+      dueDay: 10,
+      category: 'Housing',
+      frequency: 'monthly',
+      notes: 'CIMB Home Financing account',
+    },
+    {
+      id: 'pay-internet',
+      name: 'Internet',
+      amount: 129,
+      dueDay: 15,
+      category: 'Internet & Phone',
+      frequency: 'monthly',
+      notes: 'Unifi 300Mbps Home Fibre',
+    },
+    {
+      id: 'pay-phone',
+      name: 'Phone Bill',
+      amount: 80,
+      dueDay: 20,
+      category: 'Internet & Phone',
+      frequency: 'monthly',
+      notes: 'Maxis Postpaid 5G plan',
+    },
+    {
+      id: 'pay-takaful',
+      name: 'Medical Takaful',
+      amount: 210,
+      dueDay: 28,
+      category: 'Insurance',
+      frequency: 'monthly',
+      notes: 'Comprehensive medical & life coverage',
+    },
+  ];
+
+  // Mark 2 early-month payments as already paid for the current month so Paid vs Unpaid is immediately rich
+  const paidOccurrences = {
+    [`pay-condo-maint::${currentMonthKey}`]: {
+      paidAt: formatDateISO(clampDate(today.getFullYear(), today.getMonth(), 1)),
+    },
+    [`pay-water::${currentMonthKey}`]: {
+      paidAt: formatDateISO(clampDate(today.getFullYear(), today.getMonth(), 1)),
+    },
+  };
+
+  return {
+    version: 2,
+    isSample: true,
+    salary: {
+      amount: 6000,
+      day: 25,
+      currency: 'MYR',
+      employer: 'Primary Monthly Salary',
+      savingsTargetPercent: 20,
+      history: salaryHistory,
+    },
+    payments,
+    paidOccurrences,
+    reminderPrefs: {
+      threeDaysBefore: true,
+      oneDayBefore: true,
+      onDueDate: true,
+      onPayday: true,
+      showOverdue: true,
+    },
+    dismissedAlerts: {},
+  };
+}

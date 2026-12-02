@@ -1,92 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { LayoutDashboard, Wallet, Settings, Plus, ChevronRight, ChevronLeft, Bell, ArrowUpRight, Check, MoreHorizontal, CalendarDays, Sparkles, Coffee, Home, Zap, Wifi, CreditCard, X, Trash2, CircleDollarSign, Menu, AlertCircle, Pencil, CheckCircle2 } from 'lucide-react';
+import App from './App';
 import './style.css';
 
-const today = new Date();
-const defaults = {
-  salary: { amount: 5000, day: 25, currency: 'MYR' },
-  bills: [
-    { id: '1', name: 'House rent', category: 'Home', amount: 1200, day: 1 },
-    { id: '2', name: 'Electricity', category: 'Utilities', amount: 180, day: 8 },
-    { id: '3', name: 'Internet', category: 'Utilities', amount: 129, day: 12 },
-    { id: '4', name: 'Netflix', category: 'Subscriptions', amount: 55, day: 15 },
-    { id: '5', name: 'Car payment', category: 'Transport', amount: 650, day: 20 },
-  ], paid: {}, sample: true
-};
-const categories = ['Home', 'Utilities', 'Subscriptions', 'Transport', 'Personal', 'Other'];
-const colors = { Home:'peach', Utilities:'yellow', Subscriptions:'lavender', Transport:'blue', Personal:'pink', Other:'mint' };
-const icons = { Home: Home, Utilities: Zap, Subscriptions: Wifi, Transport: CreditCard, Personal: Coffee, Other: Wallet };
-const dateFor = (year, month, day) => new Date(year, month, Math.min(Number(day), new Date(year, month + 1, 0).getDate()));
-const keyFor = (date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
-const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const daysBetween = (a,b) => Math.round((dayStart(b)-dayStart(a))/86400000);
-const ordinal = n => `${n}${n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th')}`;
-const dateLabel = d => d.toLocaleDateString('en-MY',{day:'numeric',month:'short'});
-const money = (value,currency) => { try { return new Intl.NumberFormat('en-MY',{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(value || 0); } catch { return `${currency} ${Number(value || 0).toFixed(2)}`; } };
-function App(){
- const [data,setData]=useState(()=>{try{return JSON.parse(localStorage.getItem('nudgy-data')) || defaults}catch{return defaults}});
- const [month,setMonth]=useState(()=>new Date(today.getFullYear(),today.getMonth(),1));
- const [modal,setModal]=useState(null); const [notificationPermission,setNotificationPermission]=useState(()=>('Notification' in window ? Notification.permission : 'unsupported')); const [active,setActive]=useState('Overview'); const [notice,setNotice]=useState(''); const [mobileNav,setMobileNav]=useState(false);
- useEffect(()=>{localStorage.setItem('nudgy-data',JSON.stringify(data))},[data]);
- useEffect(()=>{
-  if(notificationPermission!=='granted' || data.sample) return;
-  const check=()=>{
-   const now=new Date(), dateKey=keyFor(now)+'-'+String(now.getDate()).padStart(2,'0');
-   let sent={}; try{sent=JSON.parse(localStorage.getItem('nudgy-notified')||'{}')}catch{}
-   const notify=(id,title,body)=>{const key=dateKey+':'+id;if(!sent[key]){try{new Notification(title,{body});sent[key]=true}catch{}}};
-   if(dateFor(now.getFullYear(),now.getMonth(),data.salary.day).getDate()===now.getDate()) notify('salary','It’s payday!','Your salary is expected today.');
-   const paidToday=data.paid[keyFor(now)]||[];
-   data.bills.forEach(b=>{if(!paidToday.includes(b.id)&&dateFor(now.getFullYear(),now.getMonth(),b.day).getDate()===now.getDate()) notify(b.id,'Payment due today',`${b.name} is due today: ${money(b.amount,data.salary.currency)}.`)});
-   localStorage.setItem('nudgy-notified',JSON.stringify(Object.fromEntries(Object.entries(sent).filter(([key])=>key.startsWith(dateKey)))));
-  }; check(); const timer=setInterval(check,60000);return()=>clearInterval(timer);
- },[data,notificationPermission]);
- async function enableNotifications(){if(!('Notification' in window)){setNotice('Browser notifications are not supported');return}try{const permission=await Notification.requestPermission();setNotificationPermission(permission);if(permission==='granted')setNotice('Reminders enabled while Nudgy is open');else setNotice('Notification permission was not granted')}catch{setNotice('Could not enable notifications in this browser')}}
-
- const currency=data.salary.currency || 'MYR'; const monthKey=keyFor(month); const paid=data.paid[monthKey] || [];
- const bills=useMemo(()=>[...data.bills].sort((a,b)=>a.day-b.day),[data.bills]);
- const total=bills.reduce((s,b)=>s+Number(b.amount),0), paidTotal=bills.filter(b=>paid.includes(b.id)).reduce((s,b)=>s+Number(b.amount),0), remaining=total-paidTotal;
- const salaryDate=(()=>{let d=dateFor(today.getFullYear(),today.getMonth(),data.salary.day); if(dayStart(d)<dayStart(today))d=dateFor(today.getFullYear(),today.getMonth()+1,data.salary.day);return d})();
- const salaryDays=daysBetween(today,salaryDate);
- const monthIsCurrent=monthKey===keyFor(today);
- const upcoming=bills.filter(b=>!paid.includes(b.id));
- const togglePaid=(id)=>setData(d=>{const arr=d.paid[monthKey]||[];return {...d,paid:{...d.paid,[monthKey]:arr.includes(id)?arr.filter(x=>x!==id):[...arr,id]}}});
- function saveBill(form){setData(d=>({...d,sample:false,bills:form.id?d.bills.map(b=>b.id===form.id?form:b):[...d.bills,{...form,id:crypto.randomUUID()}]}));setModal(null);setNotice(form.id?'Payment updated':'Payment added');}
- function deleteBill(id){if(!window.confirm('Remove this recurring payment?'))return;setData(d=>({...d,sample:false,bills:d.bills.filter(b=>b.id!==id)}));setModal(null);setNotice('Payment removed');}
- function saveSalary(form){setData(d=>({...d,sample:false,salary:form}));setModal(null);setNotice('Salary details updated')}
- useEffect(()=>{if(notice){let t=setTimeout(()=>setNotice(''),3000);return()=>clearTimeout(t)}},[notice]);
- const nav=(name)=>{setActive(name);setMobileNav(false);if(name==='Salary')setModal({type:'salary'});if(name==='Payments')document.getElementById('payments')?.scrollIntoView({behavior:'smooth'});if(name==='Overview')window.scrollTo({top:0,behavior:'smooth'});};
- return <div className="app-shell">
-  <aside className={'sidebar '+(mobileNav?'open':'')}>
-   <div className="brand"><div className="brand-icon"><span>✳</span></div><span>nudgy<span className="brand-dot">.</span></span></div>
-   <div className="workspace"><div className="workspace-avatar">N</div><div><strong>My space</strong><small>Personal workspace</small></div><ChevronRight size={16}/></div>
-   <div className="nav-label">MENU</div><nav>
-    <button className={active==='Overview'?'selected':''} onClick={()=>nav('Overview')}><LayoutDashboard size={19}/> Overview <span className="active-dot"/></button>
-    <button className={active==='Payments'?'selected':''} onClick={()=>nav('Payments')}><Wallet size={19}/> My payments</button>
-    <button onClick={()=>nav('Salary')}><CalendarDays size={19}/> Salary settings</button>
-   </nav>
-   <div className="sidebar-bottom"><div className="side-card"><div className="side-spark"><Sparkles size={18}/></div><strong>A little peace of mind.</strong><p>Good things happen when you stay on top of your money.</p><span>YOU’VE GOT THIS <span>✳</span></span></div><div className="profile"><div className="profile-avatar">Y</div><div><strong>Your space</strong><small>Made for you</small></div><MoreHorizontal size={18}/></div></div>
-  </aside>
-  <main className="main"><header className="topbar"><button className="mobile-menu" aria-label="Open menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><div className="crumb"><span>My space</span><ChevronRight size={14}/><strong>Overview</strong></div><div className="top-actions"><span className="today-pill"><span/> {today.toLocaleDateString('en-MY',{weekday:'short',day:'numeric',month:'short'})}</span><button className="icon-button" aria-label="About reminders" onClick={()=>setModal({type:'reminders'})}><Bell size={19}/><i/></button><div className="top-avatar">Y</div></div></header>
-   <div className="content"><div className="heading-row"><div><div className="eyebrow">YOUR MONEY, MADE SIMPLE <span>✳</span></div><h1>A little more <em>peace of mind.</em></h1><p>Stay on top of payday and everything that comes after.</p></div><button className="primary-btn" onClick={()=>setModal({type:'bill'})}><Plus size={18}/> Add payment</button></div>
-   {data.sample && <div className="sample-banner"><Sparkles size={16}/><span>Here’s a little preview with sample numbers. Make it yours by editing your salary and payments.</span><button onClick={()=>setModal({type:'salary'})}>Get started <ChevronRight size={14}/></button><button className="dismiss" aria-label="Dismiss" onClick={()=>setData(d=>({...d,sample:false}))}><X size={15}/></button></div>}
-   <div className="dashboard-grid"><section className="salary-card"><div className="card-top"><div className="salary-icon"><CircleDollarSign size={21}/></div><button onClick={()=>setModal({type:'salary'})}>EDIT SALARY <ArrowUpRight size={14}/></button></div><div className="salary-copy"><div className="salary-kicker"><span/> NEXT PAYDAY</div><h2>{salaryDays===0?'It’s payday!':<>{salaryDays} <span>days to go</span></>}</h2><p>{salaryDays===0?'Your salary is due today.':'A little something to look forward to.'}</p></div><div className="salary-bottom"><div><small>EXPECTED ON</small><strong>{salaryDate.toLocaleDateString('en-MY',{day:'numeric',month:'long',year:'numeric'})}</strong></div><div><small>YOUR SALARY</small><strong>{money(data.salary.amount,currency)}</strong></div><div className="salary-illustration">✳</div></div></section>
-   <section className="summary-card"><div className="section-top"><div><div className="tiny-label">THE BIG PICTURE</div><h3>Monthly snapshot <span>✳</span></h3></div><div className="round-icon"><ArrowUpRight size={17}/></div></div><div className="snapshot"><div><span>Monthly salary</span><strong>{money(data.salary.amount,currency)}</strong></div><div><span>Planned payments</span><strong>− {money(total,currency)}</strong></div><div className="snapshot-total"><span>Left after payments</span><strong>{money(Number(data.salary.amount)-total,currency)}</strong></div></div><p className="snapshot-note"><Sparkles size={14}/> A clearer picture, one month at a time.</p></section></div>
-   <div className="lower-grid"><section className="payments-section" id="payments"><div className="section-heading"><div><div className="tiny-label">LET’S TAKE A LOOK</div><h2>Your payments <span>✳</span></h2><p>All the little things, in one place.</p></div><button className="text-button" onClick={()=>setModal({type:'bill'})}><Plus size={16}/> Add new</button></div>
-    <div className="payments-card"><div className="list-header"><div className="month-switch"><button aria-label="Previous month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft size={17}/></button><strong>{month.toLocaleDateString('en-MY',{month:'long',year:'numeric'})}</strong><button aria-label="Next month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight size={17}/></button></div><span>{paid.length} of {bills.length} paid</span></div>
-    {bills.length===0?<div className="empty"><div>✳</div><strong>No payments yet</strong><p>Add your first recurring payment to get started.</p><button onClick={()=>setModal({type:'bill'})}>Add a payment</button></div>:<div className="bill-list">{bills.map(b=>{let Icon=icons[b.category]||Wallet;let isPaid=paid.includes(b.id);let due=dateFor(month.getFullYear(),month.getMonth(),b.day);let diff=daysBetween(today,due);return <div className="bill-row" key={b.id}><div className={'bill-icon '+(colors[b.category]||'mint')}><Icon size={19}/></div><div className="bill-name"><strong>{b.name}</strong><span>{b.category} <span className="dot-sep">·</span> Due {dateLabel(due)}</span></div><div className="bill-right"><strong>{money(b.amount,currency)}</strong><span className={'status '+(isPaid?'paid':monthIsCurrent&&diff<0?'overdue':'')}><i/>{isPaid?'Paid':monthIsCurrent&&diff<0?'Overdue':monthIsCurrent&&diff===0?'Due today':'Upcoming'}</span></div><button className={'check-btn '+(isPaid?'checked':'')} onClick={()=>togglePaid(b.id)} title={isPaid?'Mark as unpaid':'Mark as paid'} aria-label={`${isPaid?'Mark as unpaid':'Mark as paid'}: ${b.name}`}><Check size={15}/></button><button className="more-btn" aria-label={`Edit ${b.name}`} onClick={()=>setModal({type:'bill',bill:b})}><MoreHorizontal size={20}/></button></div>})}</div>}
-    <div className="list-footer"><span><span className="footer-star">✳</span> One less thing to remember.</span><span>Mark payments as paid <CheckCircle2 size={15}/></span></div></div></section>
-    <aside className="right-column"><section className="progress-card"><div className="tiny-label">THIS MONTH</div><h3>Making progress <span>✳</span></h3><p>A little progress adds up.</p><div className="progress-numbers"><strong>{paid.filter(id=>bills.some(b=>b.id===id)).length}<span> / {bills.length}</span></strong><span>payments completed</span></div><div className="progress-track"><div style={{width:`${bills.length?paid.filter(id=>bills.some(b=>b.id===id)).length/bills.length*100:0}%`}}/></div><div className="progress-details"><span>Paid <strong>{money(paidTotal,currency)}</strong></span><span>Remaining <strong>{money(remaining,currency)}</strong></span></div></section>
-    <section className="next-card"><div className="next-title"><div><div className="tiny-label">COMING UP</div><h3>On your radar</h3></div><div className="next-icon"><Bell size={17}/></div></div>{upcoming.length? <><p>Here’s what needs your attention next.</p>{upcoming.slice(0,2).map(b=>{let d=dateFor(month.getFullYear(),month.getMonth(),b.day);return <div className="radar-row" key={b.id}><div className="radar-date"><strong>{d.getDate()}</strong><span>{d.toLocaleDateString('en-MY',{month:'short'})}</span></div><div><strong>{b.name}</strong><span>{money(b.amount,currency)}</span></div><ChevronRight size={16}/></div>})}</>:<div className="radar-empty">You’re all caught up for {month.toLocaleDateString('en-MY',{month:'long'})}. ✨</div>}<div className="gentle-note">✳ <span>You've got this, one day at a time.</span></div></section></aside></div>
-   <footer><span>Made for a little more peace of mind <span>✳</span></span><span>YOUR MONEY. YOUR PACE.</span></footer></div>
-  </main>
-  {notice&&<div className="toast"><CheckCircle2 size={18}/>{notice}</div>}
-  {modal?.type==='salary'&&<SalaryModal salary={data.salary} onClose={()=>setModal(null)} onSave={saveSalary}/>}
-  {modal?.type==='bill'&&<BillModal bill={modal.bill} currency={currency} onClose={()=>setModal(null)} onSave={saveBill} onDelete={deleteBill}/>}
-  {modal?.type==='reminders'&&<div className="overlay" onClick={()=>setModal(null)}><div className="modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal(null)}><X size={20}/></button><div className="modal-icon"><Bell size={22}/></div><div className="tiny-label">A GENTLE HEADS-UP</div><h2>About reminders</h2><p>Nudgy shows your next payday and payment due dates whenever you open this dashboard. Your details are saved in this browser.</p><div className="info-box"><AlertCircle size={18}/> Optional browser reminders appear on payday and payment due dates only while Nudgy is open. We don’t send emails or notifications when the app is closed.</div>{notificationPermission==='granted'?<button className="primary-btn modal-submit" onClick={()=>setModal(null)}>Reminders enabled <Check size={17}/></button>:<button className="primary-btn modal-submit" onClick={enableNotifications}>Enable browser reminders <Bell size={17}/></button>}</div></div>}
- </div>
-}
-function SalaryModal({salary,onClose,onSave}){const [form,setForm]=useState({...salary});return <div className="overlay" onClick={onClose}><form className="modal" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();onSave({...form,amount:Number(form.amount),day:Number(form.day),currency:form.currency.toUpperCase()})}}><button type="button" className="modal-close" onClick={onClose}><X size={20}/></button><div className="modal-icon"><CircleDollarSign size={23}/></div><div className="tiny-label">LET’S MAKE IT YOURS</div><h2>Your payday details</h2><p>Tell us a little about your salary so we can keep track for you.</p><label>Monthly salary<input required type="number" min="0" step="0.01" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label><div className="form-row"><label>Payday of the month<input required type="number" min="1" max="31" value={form.day} onChange={e=>setForm({...form,day:e.target.value})}/><small>For shorter months, we use the last day.</small></label><label>Currency<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value})}><option value="MYR">MYR (RM)</option><option value="USD">USD ($)</option><option value="GBP">GBP (£)</option><option value="EUR">EUR (€)</option><option value="SGD">SGD (S$)</option><option value="AUD">AUD (A$)</option></select></label></div><button className="primary-btn modal-submit">Save details <ChevronRight size={17}/></button></form></div>}
-function BillModal({bill,currency,onClose,onSave,onDelete}){const [form,setForm]=useState(bill?{...bill}:{name:'',category:'Home',amount:'',day:1});return <div className="overlay" onClick={onClose}><form className="modal" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();onSave({...form,name:form.name.trim(),amount:Number(form.amount),day:Number(form.day)})}}><button type="button" className="modal-close" onClick={onClose}><X size={20}/></button><div className="modal-icon"><Wallet size={22}/></div><div className="tiny-label">ONE LESS THING TO REMEMBER</div><h2>{bill?'Edit payment':'Add a payment'}</h2><p>Keep your monthly payments together, nice and simple.</p><label>Payment name<input required maxLength="50" placeholder="e.g. House rent" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><div className="form-row"><label>Amount ({currency})<input required type="number" min="0" step="0.01" placeholder="0.00" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label><label>Due day each month<input required type="number" min="1" max="31" value={form.day} onChange={e=>setForm({...form,day:e.target.value})}/></label></div><label>Category<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(c=><option key={c}>{c}</option>)}</select></label><small className="form-hint">Repeats monthly. Dates beyond the end of a month fall on its last day.</small><button className="primary-btn modal-submit">{bill?'Save changes':'Add payment'} <ChevronRight size={17}/></button>{bill&&<button type="button" className="delete-btn" onClick={()=>onDelete(bill.id)}><Trash2 size={15}/> Remove payment</button>}</form></div>}
-
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
