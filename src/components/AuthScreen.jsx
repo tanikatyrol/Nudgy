@@ -13,30 +13,26 @@ import {
   Sparkles,
   Sun,
   Moon,
-  KeyRound,
   AlertCircle,
 } from 'lucide-react';
 import {
   authenticateUser,
-  decodeSyncCode,
   getRegisteredUsers,
   hasLegacyUnsavedData,
   registerUser,
-  saveUserWorkspace,
 } from '../utils/authUtils';
 
 export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
   const savedUsers = getRegisteredUsers();
   const hasLegacy = hasLegacyUnsavedData();
 
-  const [mode, setMode] = useState(savedUsers.length > 0 ? 'signin' : 'signup'); // 'signin' | 'signup' | 'sync'
+  const [mode, setMode] = useState(savedUsers.length > 0 ? 'signin' : 'signup'); // 'signin' | 'signup'
   const [name, setName] = useState('');
   const [email, setEmail] = useState(savedUsers[0]?.email || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [starterMode, setStarterMode] = useState(hasLegacy ? 'legacy' : 'sample');
-  const [syncCodeInput, setSyncCodeInput] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -46,33 +42,25 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
     setBusy(true);
     try {
       if (mode === 'signin') {
-        const user = await authenticateUser({ email, password, remember });
-        onAuthenticated(user, `Welcome back, ${user.name}!`);
-      } else if (mode === 'signup') {
-        const user = await registerUser({
+        const result = await authenticateUser({ email, password, remember });
+        onAuthenticated(
+          result.user,
+          result.workspace,
+          `Welcome back, ${result.user.name}!`
+        );
+      } else {
+        const result = await registerUser({
           name,
           email,
           password,
           starterMode,
           remember,
         });
-        onAuthenticated(user, `Account created! Saving your work as ${user.name}.`);
-      } else if (mode === 'sync') {
-        const decoded = decodeSyncCode(syncCodeInput);
-        const importEmail = email.trim() || decoded.user?.email || '';
-        const importName = name.trim() || decoded.user?.name || 'My Space';
-        if (!importEmail) {
-          throw new Error('Please enter an email address for your synced account.');
-        }
-        const user = await registerUser({
-          name: importName,
-          email: importEmail,
-          password,
-          starterMode: 'blank',
-          remember,
-        });
-        saveUserWorkspace(user.id, decoded.workspace);
-        onAuthenticated(user, 'Workspace synced and saved to this device!');
+        onAuthenticated(
+          result.user,
+          result.workspace,
+          `Account created! Welcome, ${result.user.name}.`
+        );
       }
     } catch (err) {
       setError(err?.message || 'Could not complete sign in.');
@@ -104,7 +92,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
             <h1>Never miss a bill. Know exactly what&rsquo;s left after payday.</h1>
             <p>
               Sign in to save your monthly salary schedule, recurring MYR commitments,
-              payment statuses, and custom reminders in your own personal workspace.
+              payment statuses, and custom reminders directly to your account.
             </p>
           </div>
 
@@ -134,8 +122,8 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
                 <ShieldCheck size={18} />
               </div>
               <div>
-                <strong>Saved Work &amp; Cross-Device Sync</strong>
-                <span>Auto-saves every update to your account with portable sync backup.</span>
+                <strong>Personal Account Storage</strong>
+                <span>Your salary, bills, and payment history stay saved to your login.</span>
               </div>
             </div>
           </div>
@@ -145,7 +133,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
           </div>
         </section>
 
-        {/* Right Sign In / Sign Up Form Panel */}
+        {/* Right Sign In / Create Account Form Panel */}
         <section className="auth-form-panel">
           <div className="auth-panel-topbar">
             <span className="auth-secure-tag">
@@ -163,19 +151,11 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
           </div>
 
           <div className="auth-heading">
-            <h2>
-              {mode === 'signin'
-                ? 'Welcome back'
-                : mode === 'signup'
-                ? 'Create your account'
-                : 'Sync from another device'}
-            </h2>
+            <h2>{mode === 'signin' ? 'Sign in to Nudgy' : 'Create your account'}</h2>
             <p>
               {mode === 'signin'
-                ? 'Sign in with your email and password to load your saved salary and bills.'
-                : mode === 'signup'
-                ? 'Set up your personal account so all your monthly payments stay saved.'
-                : 'Paste a Sync Code from your computer or phone to restore your account here.'}
+                ? 'Enter your email and password to access your saved salary and monthly bills.'
+                : 'Set up your personal account so all your monthly payments stay saved.'}
             </p>
           </div>
 
@@ -200,39 +180,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
             >
               Create Account
             </button>
-            <button
-              type="button"
-              className={`auth-tab ${mode === 'sync' ? 'active' : ''}`}
-              onClick={() => {
-                setMode('sync');
-                setError('');
-              }}
-            >
-              Sync Device
-            </button>
           </div>
-
-          {mode === 'signin' && savedUsers.length > 0 && (
-            <div className="saved-accounts-strip">
-              <span className="saved-acc-label">Saved accounts on this device:</span>
-              <div className="saved-acc-chips">
-                {savedUsers.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    className={`saved-acc-chip ${email === u.email ? 'selected' : ''}`}
-                    onClick={() => {
-                      setEmail(u.email);
-                      setError('');
-                    }}
-                  >
-                    <span className="chip-initial">{u.name.charAt(0).toUpperCase()}</span>
-                    <span>{u.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {error && (
             <div className="auth-error-banner" role="alert">
@@ -242,34 +190,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
           )}
 
           <form className="auth-form" onSubmit={handleSubmit}>
-            {mode === 'sync' && (
-              <div className="field-group">
-                <label htmlFor="auth-synccode">Sync Code (from your other device)</label>
-                <div className="auth-input-wrap">
-                  <KeyRound size={16} />
-                  <input
-                    id="auth-synccode"
-                    type="text"
-                    required
-                    placeholder="Paste NUDGY2:... sync code here"
-                    value={syncCodeInput}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSyncCodeInput(val);
-                      try {
-                        const preview = decodeSyncCode(val);
-                        if (preview.user?.email && !email) setEmail(preview.user.email);
-                        if (preview.user?.name && !name) setName(preview.user.name);
-                      } catch {
-                        // wait until full code pasted
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {(mode === 'signup' || mode === 'sync') && (
+            {mode === 'signup' && (
               <div className="field-group">
                 <label htmlFor="auth-name">Your Name</label>
                 <div className="auth-input-wrap">
@@ -330,7 +251,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
 
             {mode === 'signup' && (
               <div className="field-group">
-                <label>Workspace Setup</label>
+                <label>Initial Workspace</label>
                 <div className="starter-radio-list">
                   {hasLegacy && (
                     <label
@@ -394,7 +315,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
               />
-              <span>Keep me signed in on this device</span>
+              <span>Keep me signed in</span>
             </label>
 
             <button
@@ -404,12 +325,10 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
             >
               <span>
                 {busy
-                  ? 'Signing in...'
+                  ? 'Please wait...'
                   : mode === 'signin'
-                  ? 'Sign In & Load Saved Work'
-                  : mode === 'signup'
-                  ? 'Create Account & Save Work'
-                  : 'Sync & Sign In'}
+                  ? 'Sign In'
+                  : 'Create Account'}
               </span>
               <ArrowRight size={16} />
             </button>

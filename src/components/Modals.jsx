@@ -7,12 +7,10 @@ import {
   Check,
   Sparkles,
   User,
-  Copy,
   Download,
   Upload,
   LogOut,
   CheckCircle2,
-  RefreshCw,
 } from 'lucide-react';
 import { CATEGORIES, CURRENCIES } from '../data/defaultData';
 import {
@@ -20,7 +18,6 @@ import {
   WEEKDAY_NAMES,
   ordinal,
 } from '../utils/dateUtils';
-import { decodeSyncCode, encodeSyncCode } from '../utils/authUtils';
 
 export function PaymentModal({
   payment,
@@ -431,33 +428,8 @@ export function AccountModal({
   onSignOut,
 }) {
   const [displayName, setDisplayName] = useState(user?.name || '');
-  const [copied, setCopied] = useState(false);
-  const [pasteCode, setPasteCode] = useState('');
   const [importMsg, setImportMsg] = useState('');
   const fileInputRef = useRef(null);
-
-  const syncCode = encodeSyncCode(user, workspaceData);
-
-  async function handleCopySyncCode() {
-    try {
-      await navigator.clipboard.writeText(syncCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setImportMsg('Select and copy the Sync Code from the box below.');
-    }
-  }
-
-  function handleApplySyncCode() {
-    try {
-      const parsed = decodeSyncCode(pasteCode);
-      onImportWorkspace(parsed.workspace);
-      setPasteCode('');
-      setImportMsg('Workspace imported and saved to your account!');
-    } catch (err) {
-      setImportMsg(err.message || 'Invalid Sync Code');
-    }
-  }
 
   function handleDownloadBackup() {
     const payload = JSON.stringify(
@@ -490,7 +462,7 @@ export function AccountModal({
           throw new Error('Invalid backup file format.');
         }
         onImportWorkspace(ws);
-        setImportMsg('Backup file restored and saved!');
+        setImportMsg('Backup file restored and saved to your account!');
       } catch (err) {
         setImportMsg(err.message || 'Could not read backup file.');
       }
@@ -521,7 +493,7 @@ export function AccountModal({
             <User size={20} />
           </div>
           <div>
-            <span className="section-eyebrow">ACCOUNT &amp; SAVED WORK</span>
+            <span className="section-eyebrow">SIGNED-IN ACCOUNT</span>
             <h2 id="account-modal-title">{user?.name}</h2>
             <small className="account-email-sub">{user?.email}</small>
           </div>
@@ -530,14 +502,14 @@ export function AccountModal({
         <div className="saved-status-box">
           <CheckCircle2 size={18} />
           <div>
-            <strong>All work auto-saved to your account</strong>
+            <strong>Saved to your account</strong>
             <span>
               {lastSavedAt
                 ? `Last saved at ${new Date(lastSavedAt).toLocaleTimeString('en-MY', {
                     hour: '2-digit',
                     minute: '2-digit',
                   })}`
-                : 'Synced in real time'}
+                : 'Auto-save active'}
             </span>
           </div>
           <button type="button" className="secondary-sm-btn" onClick={onManualSave}>
@@ -570,37 +542,22 @@ export function AccountModal({
         </form>
 
         <div className="sync-section-box">
-          <h4>
-            <RefreshCw size={14} /> Cross-Device Sync &amp; Backup
-          </h4>
+          <h4>Data Export &amp; Import (Optional)</h4>
           <p>
-            Moving between your computer and phone? Copy your Sync Code or download a JSON
-            backup to transfer your entire workspace in seconds.
+            Your salary schedule, bills, and payment history are automatically saved to
+            your account ({user?.email}). You can also export an offline JSON copy anytime.
           </p>
 
           <div className="sync-btn-grid">
-            <button type="button" className="secondary-btn" onClick={handleCopySyncCode}>
-              <Copy size={15} /> {copied ? 'Sync Code Copied!' : 'Copy Sync Code'}
-            </button>
             <button type="button" className="secondary-btn" onClick={handleDownloadBackup}>
-              <Download size={15} /> Download Backup
+              <Download size={15} /> Export JSON
             </button>
-          </div>
-
-          <div className="paste-sync-row">
-            <input
-              type="text"
-              placeholder="Paste NUDGY2:... code from another device"
-              value={pasteCode}
-              onChange={(e) => setPasteCode(e.target.value)}
-            />
             <button
               type="button"
-              className="primary-btn"
-              disabled={!pasteCode.trim()}
-              onClick={handleApplySyncCode}
+              className="secondary-btn"
+              onClick={() => fileInputRef.current?.click()}
             >
-              Restore
+              <Upload size={15} /> Import JSON
             </button>
           </div>
 
@@ -611,14 +568,6 @@ export function AccountModal({
             style={{ display: 'none' }}
             onChange={handleUploadFile}
           />
-          <button
-            type="button"
-            className="link-btn"
-            style={{ marginTop: '8px' }}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Upload size={13} /> Or upload a .json backup file
-          </button>
 
           {importMsg && <p className="sync-feedback-msg">{importMsg}</p>}
         </div>

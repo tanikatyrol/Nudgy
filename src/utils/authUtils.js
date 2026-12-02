@@ -25,9 +25,6 @@ export function userIdFromEmail(email) {
   return `usr_${(hash >>> 0).toString(16)}`;
 }
 
-/**
- * Salted SHA-256 hash using Web Crypto API (with pure-JS fallback for non-HTTPS local IPs).
- */
 export async function hashPassword(email, password) {
   const payload = `nudgy-salt-v1::${normalizeEmail(email)}::${String(password)}`;
   if (typeof crypto !== 'undefined' && crypto.subtle) {
@@ -37,7 +34,6 @@ export async function hashPassword(email, password) {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic hash if Web Crypto unavailable
   let h1 = 0xdeadbeef ^ payload.length;
   let h2 = 0x41c6ce57 ^ payload.length;
   for (let i = 0; i < payload.length; i++) {
@@ -107,15 +103,32 @@ export function createBlankData() {
   };
 }
 
+function buildStarterWorkspace(starterMode) {
+  if (starterMode === 'legacy' && isBrowser()) {
+    try {
+      const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || 'null');
+      if (legacy && legacy.salary && Array.isArray(legacy.payments)) {
+        return legacy;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (starterMode === 'blank') {
+    return createBlankData();
+  }
+  return createInitialData(getToday());
+}
+
 export async function registerUser({
   name,
   email,
   password,
-  starterMode = 'sample', // 'sample' | 'blank' | 'legacy'
+  starterMode = 'sample',
   remember = true,
 }) {
   const cleanEmail = normalizeEmail(email);
-  const cleanName = String(name || '').trim() || cleanEmail.split('@')[0] || 'My Space';
+  const cleanName = String(name || '').trim() || cleanEmail.split('@')[0] || 'My Account';
 
   if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('Please enter a valid email address.');
@@ -124,6 +137,43 @@ export async function registerUser({
     throw new Error('Password must be at least 6 characters.');
   }
 
+  const initialWorkspace = buildStarterWorkspace(starterMode);
+
+  // 1. Try server-backed account registration (/api/auth)
+  try {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'register',
+        name: cleanName,
+        email: cleanEmail,
+        password,
+        initialWorkspace,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'Could not create account.');
+    }
+    if (data?.cloudConfigured && data?.user) {
+      const sessionUser = {
+        id: data.user.id,
+        name: data.user.name,
+        email: data.user.email,
+        token: data.token,
+      };
+      saveLocalCacheWorkspace(sessionUser.id, data.workspace || initialWorkspace);
+      saveSession(sessionUser, remember);
+      return { user: sessionUser, workspace: data.workspace || initialWorkspace };
+    }
+  } catch (err) {
+    if (err?.message && !err.message.includes('Failed to fetch') && !err.message.includes('JSON')) {
+      throw err;
+    }
+  }
+
+  // 2. Fallback to browser-persisted account store when cloud DB is not attached yet
   const users = getRegisteredUsers();
   if (users.some((u) => normalizeEmail(u.email) === cleanEmail)) {
     throw new Error('An account with this email already exists. Please sign in instead.');
@@ -140,23 +190,7 @@ export async function registerUser({
   };
 
   saveRegisteredUsers([...users, newUser]);
-
-  // Initialize workspace according to chosen starter mode
-  let initialWorkspace;
-  if (starterMode === 'legacy' && isBrowser()) {
-    try {
-      const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || 'null');
-      initialWorkspace = legacy && legacy.salary ? legacy : createInitialData(getToday());
-    } catch {
-      initialWorkspace = createInitialData(getToday());
-    }
-  } else if (starterMode === 'blank') {
-    initialWorkspace = createBlankData();
-  } else {
-    initialWorkspace = createInitialData(getToday());
-  }
-
-  saveUserWorkspace(id, initialWorkspace);
+  saveLocalCacheWorkspace(id, initialWorkspace);
 
   const publicUser = {
     id: newUser.id,
@@ -164,7 +198,7 @@ export async function registerUser({
     email: newUser.email,
   };
   saveSession(publicUser, remember);
-  return publicUser;
+  return { user: publicUser, workspace: initialWorkspace };
 }
 
 export async function authenticateUser({ email, password, remember = true }) {
@@ -173,10 +207,47 @@ export async function authenticateUser({ email, password, remember = true }) {
     throw new Error('Please enter both your email and password.');
   }
 
+  // 1. Try server-backed sign in (/api/auth)
+  try {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'login',
+        email: cleanEmail,
+        password,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'Invalid email or password.');
+    }
+    if (data?.cloudConfigured && data?.user) {
+      const sessionUser = {
+        id: data.user.id,
+        name: data.user.name,
+        email: data.user.email,
+        token: data.token,
+      };
+      const ws =
+        data.workspace && data.workspace.salary
+          ? data.workspace
+          : loadUserWorkspace(sessionUser.id);
+      saveLocalCacheWorkspace(sessionUser.id, ws);
+      saveSession(sessionUser, remember);
+      return { user: sessionUser, workspace: ws };
+    }
+  } catch (err) {
+    if (err?.message && !err.message.includes('Failed to fetch') && !err.message.includes('JSON')) {
+      throw err;
+    }
+  }
+
+  // 2. Fallback to browser-persisted account store
   const users = getRegisteredUsers();
   const found = users.find((u) => normalizeEmail(u.email) === cleanEmail);
   if (!found) {
-    throw new Error('No account found for this email on this device. Create an account or import a Sync Code.');
+    throw new Error('Invalid email or password. Please check your credentials or create an account.');
   }
 
   const candidateHash = await hashPassword(cleanEmail, password);
@@ -189,8 +260,9 @@ export async function authenticateUser({ email, password, remember = true }) {
     name: found.name,
     email: found.email,
   };
+  const ws = loadUserWorkspace(publicUser.id);
   saveSession(publicUser, remember);
-  return publicUser;
+  return { user: publicUser, workspace: ws };
 }
 
 export function getStoredSession() {
@@ -239,30 +311,46 @@ export function clearSession() {
   }
 }
 
-export function updateUserProfile(userId, updates) {
-  if (!isBrowser()) return null;
-  const users = getRegisteredUsers();
-  let updatedUser = null;
-  const nextUsers = users.map((u) => {
-    if (u.id === userId) {
-      updatedUser = { ...u, name: String(updates.name || u.name).trim() || u.name };
-      return updatedUser;
-    }
-    return u;
-  });
-  saveRegisteredUsers(nextUsers);
+export async function updateUserProfile(user, updates) {
+  const nextName = String(updates?.name || user?.name || '').trim() || user?.name;
 
-  const currentSession = getStoredSession();
-  if (currentSession && currentSession.id === userId) {
-    const nextSession = {
-      ...currentSession,
-      name: String(updates.name || currentSession.name).trim() || currentSession.name,
-    };
+  if (user?.token) {
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ action: 'profile', name: nextName }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.cloudConfigured && data?.user) {
+        const refreshed = {
+          ...user,
+          name: data.user.name,
+          token: data.token || user.token,
+        };
+        const isRemembered = isBrowser() && Boolean(localStorage.getItem(SESSION_LOCAL_KEY));
+        saveSession(refreshed, isRemembered);
+        return refreshed;
+      }
+    } catch {
+      // fall through to local update
+    }
+  }
+
+  if (isBrowser() && user?.id) {
+    const users = getRegisteredUsers();
+    const nextUsers = users.map((u) => (u.id === user.id ? { ...u, name: nextName } : u));
+    saveRegisteredUsers(nextUsers);
+
+    const nextSession = { ...user, name: nextName };
     const isRemembered = Boolean(localStorage.getItem(SESSION_LOCAL_KEY));
     saveSession(nextSession, isRemembered);
     return nextSession;
   }
-  return updatedUser;
+  return { ...user, name: nextName };
 }
 
 export function loadUserWorkspace(userId) {
@@ -281,12 +369,12 @@ export function loadUserWorkspace(userId) {
     // fall back
   }
   const fresh = createInitialData(getToday());
-  saveUserWorkspace(userId, fresh);
+  saveLocalCacheWorkspace(userId, fresh);
   return fresh;
 }
 
-export function saveUserWorkspace(userId, workspaceData) {
-  if (!isBrowser() || !userId) return;
+export function saveLocalCacheWorkspace(userId, workspaceData) {
+  if (!isBrowser() || !userId) return null;
   try {
     const stamped = {
       ...workspaceData,
@@ -299,45 +387,48 @@ export function saveUserWorkspace(userId, workspaceData) {
   }
 }
 
-/**
- * Portable Sync Code encoder/decoder so users can sync their account + workspace
- * across computer & phone in one copy-paste!
- */
-export function encodeSyncCode(user, workspaceData) {
-  const bundle = {
-    type: 'nudgy-sync-v2',
-    exportedAt: new Date().toISOString(),
-    user: {
-      name: user?.name || 'My Space',
-      email: user?.email || '',
-    },
-    workspace: workspaceData,
-  };
-  const json = JSON.stringify(bundle);
-  const bytes = new TextEncoder().encode(json);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+export async function fetchRemoteWorkspace(user) {
+  if (!user?.token) return null;
+  try {
+    const res = await fetch('/api/workspace', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+      },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.cloudConfigured && data?.workspace?.salary) {
+      saveLocalCacheWorkspace(user.id, data.workspace);
+      return data.workspace;
+    }
+  } catch {
+    // offline or unavailable
   }
-  return `NUDGY2:${btoa(binary)}`;
+  return null;
 }
 
-export function decodeSyncCode(codeString) {
-  const trimmed = String(codeString || '').trim();
-  const rawBase64 = trimmed.startsWith('NUDGY2:') ? trimmed.slice(7) : trimmed;
-  try {
-    const binary = atob(rawBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
+export async function persistWorkspace(user, workspaceData) {
+  if (!user?.id) return null;
+  const localTs = saveLocalCacheWorkspace(user.id, workspaceData);
+
+  if (user.token) {
+    try {
+      const res = await fetch('/api/workspace', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ workspace: workspaceData }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.updatedAt) return data.updatedAt;
+      }
+    } catch {
+      // keep local cache timestamp if offline
     }
-    const json = new TextDecoder().decode(bytes);
-    const parsed = JSON.parse(json);
-    if (!parsed?.workspace?.salary || !Array.isArray(parsed?.workspace?.payments)) {
-      throw new Error('Invalid workspace payload');
-    }
-    return parsed;
-  } catch {
-    throw new Error('Invalid Sync Code. Copy the full NUDGY2:... code from your other device.');
   }
+  return localTs;
 }

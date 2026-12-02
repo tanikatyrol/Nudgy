@@ -32,9 +32,11 @@ import {
 } from './utils/dateUtils';
 import {
   clearSession,
+  fetchRemoteWorkspace,
   getStoredSession,
   loadUserWorkspace,
-  saveUserWorkspace,
+  persistWorkspace,
+  saveLocalCacheWorkspace,
   updateUserProfile,
 } from './utils/authUtils';
 import AuthScreen from './components/AuthScreen';
@@ -115,12 +117,35 @@ export default function App() {
     return Notification.permission;
   });
 
+  // Hydrate latest workspace from server when restoring a signed-in session
+  useEffect(() => {
+    let cancelled = false;
+    if (!user?.token) return undefined;
+    fetchRemoteWorkspace(user).then((remoteWs) => {
+      if (!cancelled && remoteWs) {
+        setData(remoteWs);
+        if (remoteWs.updatedAt) setLastSavedAt(remoteWs.updatedAt);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.token]);
+
   // Auto-save signed-in user's workspace whenever `data` changes
   useEffect(() => {
-    if (!user?.id) return;
-    const ts = saveUserWorkspace(user.id, data);
-    if (ts) setLastSavedAt(ts);
-  }, [user?.id, data]);
+    if (!user?.id) return undefined;
+    const localTs = saveLocalCacheWorkspace(user.id, data);
+    if (localTs) setLastSavedAt(localTs);
+
+    if (!user?.token) return undefined;
+    const timer = setTimeout(() => {
+      persistWorkspace(user, data).then((remoteTs) => {
+        if (remoteTs) setLastSavedAt(remoteTs);
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [user, data]);
 
   // Apply and persist light/dark mode
   useEffect(() => {
@@ -147,8 +172,11 @@ export default function App() {
     setToast({ message, tone, id: Date.now() });
   };
 
-  function handleAuthenticated(authenticatedUser, welcomeMessage) {
-    const loaded = loadUserWorkspace(authenticatedUser.id);
+  function handleAuthenticated(authenticatedUser, workspaceFromAuth, welcomeMessage) {
+    const loaded =
+      workspaceFromAuth && workspaceFromAuth.salary
+        ? workspaceFromAuth
+        : loadUserWorkspace(authenticatedUser.id);
     setData(loaded);
     setUser(authenticatedUser);
     setActiveTab('Dashboard');
@@ -158,23 +186,23 @@ export default function App() {
     }
   }
 
-  function handleSignOut() {
+  async function handleSignOut() {
     if (user?.id) {
-      saveUserWorkspace(user.id, data);
+      await persistWorkspace(user, data);
     }
     clearSession();
     setModal(null);
     setMobileMenuOpen(false);
     setBellDrawerOpen(false);
     setUser(null);
-    showToast('Signed out — your work is safely saved');
+    showToast('Signed out — your work is saved to your account');
   }
 
-  function handleManualSave() {
+  async function handleManualSave() {
     if (!user?.id) return;
-    const ts = saveUserWorkspace(user.id, data);
+    const ts = await persistWorkspace(user, data);
     if (ts) setLastSavedAt(ts);
-    showToast(`All changes saved to ${user.email}`);
+    showToast(`Saved to ${user.email}`);
   }
 
   const currency = data.salary?.currency || 'MYR';
@@ -955,9 +983,9 @@ export default function App() {
           workspaceData={data}
           lastSavedAt={lastSavedAt}
           onClose={() => setModal(null)}
-          onUpdateName={(nextName) => {
-            const updated = updateUserProfile(user.id, { name: nextName });
-            setUser((prev) => ({ ...prev, name: updated?.name || nextName }));
+          onUpdateName={async (nextName) => {
+            const updated = await updateUserProfile(user, { name: nextName });
+            setUser((prev) => ({ ...prev, ...updated, name: updated?.name || nextName }));
             showToast('Display name updated');
           }}
           onImportWorkspace={(importedWs) => {
