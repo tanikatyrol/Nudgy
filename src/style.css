@@ -81,6 +81,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background-color: var(--bg-app);
   color: var(--text-primary);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -88,6 +91,12 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 h1,
@@ -148,12 +157,13 @@ button {
 
 .auth-shell {
   width: min(100%, 1040px);
+  max-width: 100%;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: 24px;
   box-shadow: var(--shadow-lg);
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -601,11 +611,13 @@ button {
 
 .google-setup-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
 }
 
 .google-setup-row input {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
   height: 36px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -657,6 +669,9 @@ button {
 .app-layout {
   display: flex;
   min-height: 100vh;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: clip;
 }
 
 /* Sidebar */
@@ -962,6 +977,7 @@ button {
 .main-wrapper {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   margin-left: 256px;
   display: flex;
   flex-direction: column;
@@ -971,6 +987,8 @@ button {
   position: sticky;
   top: 0;
   z-index: 20;
+  width: 100%;
+  max-width: 100%;
   height: 68px;
   background: var(--header-bg);
   backdrop-filter: blur(12px);
@@ -979,13 +997,15 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .header-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
+  min-width: 0;
 }
 
 .hamburger-btn {
@@ -997,23 +1017,37 @@ button {
   height: 38px;
   place-items: center;
   color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.page-heading {
+  min-width: 0;
+  flex: 1;
 }
 
 .page-heading h1 {
   font-size: 19px;
   font-weight: 700;
   line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-date-label {
+  display: block;
   font-size: 12px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-right {
   display: flex;
   align-items: center;
   gap: 9px;
+  flex-shrink: 0;
 }
 
 .save-work-pill {
@@ -1196,6 +1230,7 @@ button {
 .page-content {
   width: 100%;
   max-width: 1360px;
+  min-width: 0;
   margin: 0 auto;
   padding: 26px 32px 48px;
 }
@@ -1204,6 +1239,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Common Buttons & Cards */
@@ -1213,19 +1250,28 @@ button {
   border-radius: 16px;
   padding: 22px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 18px;
+}
+
+.card-title-group {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .card-head-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1365,27 +1411,32 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
   font-size: 12.5px;
+  max-width: 100%;
 }
 
 .sample-notice-left {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   color: var(--text-primary);
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .sample-notice-left svg {
   color: var(--accent);
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .sample-notice-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .icon-close-sm {
@@ -1401,7 +1452,7 @@ button {
 /* 4 KPI Summary Grid */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -1414,6 +1465,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -1572,6 +1624,7 @@ button {
 .payday-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1697,7 +1750,7 @@ button {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   padding-top: 18px;
   border-top: 1px solid rgba(255, 255, 255, 0.15);
@@ -1711,6 +1764,7 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 11px;
+  min-width: 0;
 }
 
 .payday-metric.highlight {
@@ -1765,7 +1819,7 @@ button {
 
 .alert-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 12px;
 }
 
@@ -1868,7 +1922,7 @@ button {
 /* Dashboard Lower Split */
 .dashboard-split {
   display: grid;
-  grid-template-columns: 1.45fr 1fr;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -1988,11 +2042,15 @@ button {
 .payment-row-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  min-width: 0;
 }
 
 .payment-row-title strong {
   font-size: 14px;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2024,10 +2082,12 @@ button {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .payment-amount {
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .due-chip {
@@ -2038,6 +2098,7 @@ button {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .due-chip.paid {
@@ -2658,7 +2719,7 @@ button {
 
 .calendar-layout {
   display: grid;
-  grid-template-columns: 1.75fr 0.95fr;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 0.95fr);
   gap: 20px;
   align-items: start;
 }
@@ -2669,7 +2730,7 @@ button {
 
 .calendar-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   margin-bottom: 8px;
 }
 
@@ -2683,11 +2744,12 @@ button {
 
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
 .calendar-cell {
+  min-width: 0;
   min-height: 104px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
@@ -2926,7 +2988,7 @@ button {
 
 .summary-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -2935,6 +2997,7 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 13px;
+  min-width: 0;
 }
 
 .summary-tile.wide {
@@ -3009,7 +3072,7 @@ button {
 
 .charts-grid {
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -3257,7 +3320,7 @@ button {
 
 .field-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -3652,6 +3715,11 @@ button {
   align-items: center;
   gap: 13px;
   margin-bottom: 20px;
+  padding-right: 36px;
+}
+
+.modal-header-block > div {
+  min-width: 0;
 }
 
 .modal-badge-icon {
@@ -3679,6 +3747,7 @@ button {
   display: block;
   color: var(--text-muted);
   font-size: 12px;
+  word-break: break-all;
 }
 
 .saved-status-box {
@@ -3688,12 +3757,14 @@ button {
   padding: 12px 14px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 11px;
   margin-bottom: 16px;
 }
 
 .saved-status-box > div {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .saved-status-box strong {
@@ -3712,11 +3783,13 @@ button {
 
 .inline-input-btn-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .inline-input-btn-row input {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .sync-section-box {
@@ -3744,18 +3817,20 @@ button {
 
 .sync-btn-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 10px;
 }
 
 .paste-sync-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .paste-sync-row input {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
   height: 40px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -3911,203 +3986,6 @@ button {
   }
 }
 
-/* Responsive Breakpoints */
-@media (max-width: 1160px) {
-  .kpi-grid,
-  .payday-metrics-grid,
-  .summary-metrics-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .dashboard-split,
-  .calendar-layout,
-  .charts-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 900px) {
-  .auth-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-showcase {
-    padding: 26px 24px;
-  }
-
-  .auth-feature-list {
-    display: none;
-  }
-
-  .auth-form-panel {
-    padding: 26px 24px;
-  }
-
-  .sidebar {
-    transform: translateX(-100%);
-    box-shadow: var(--shadow-lg);
-  }
-
-  .sidebar.open {
-    transform: translateX(0);
-  }
-
-  .mobile-close-btn {
-    display: grid;
-  }
-
-  .mobile-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(5, 22, 31, 0.55);
-    z-index: 25;
-  }
-
-  .main-wrapper {
-    margin-left: 0;
-    padding-bottom: 68px;
-  }
-
-  .hamburger-btn {
-    display: grid;
-  }
-
-  .top-header {
-    padding: 0 18px;
-  }
-
-  .page-content {
-    padding: 20px 18px 36px;
-  }
-
-  .mobile-bottom-nav {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 64px;
-    background: var(--bg-surface);
-    border-top: 1px solid var(--border);
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    z-index: 22;
-  }
-
-  .mob-tab {
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    font-size: 10.5px;
-    font-weight: 600;
-  }
-
-  .mob-tab.active {
-    color: var(--accent);
-  }
-
-  .toast-banner {
-    bottom: 76px;
-    right: 16px;
-    left: 16px;
-  }
-}
-
-@media (max-width: 620px) {
-  .auth-page {
-    padding: 12px;
-  }
-
-  .kpi-grid,
-  .payday-metrics-grid,
-  .summary-metrics-grid,
-  .sync-btn-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .summary-tile.wide {
-    grid-column: span 1;
-  }
-
-  .header-add-btn span,
-  .header-profile-name,
-  .save-work-pill span {
-    display: none;
-  }
-
-  .header-profile-chip {
-    padding: 0 6px;
-  }
-
-  .header-add-btn,
-  .save-work-pill {
-    padding: 0 10px;
-  }
-
-  .payday-hero {
-    padding: 20px;
-  }
-
-  .payday-hero-main {
-    flex-direction: column-reverse;
-    align-items: flex-start;
-  }
-
-  .payday-headline {
-    font-size: 23px;
-  }
-
-  .field-row-2 {
-    grid-template-columns: 1fr;
-  }
-
-  .detailed-payment-item {
-    flex-wrap: wrap;
-  }
-
-  .detailed-payment-actions {
-    width: 100%;
-    justify-content: flex-end;
-    padding-top: 8px;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .calendar-cell {
-    min-height: 62px;
-    padding: 5px;
-  }
-
-  .cal-events-stack {
-    display: none;
-  }
-
-  .cal-mobile-dots {
-    display: flex;
-  }
-
-  .bell-popover {
-    width: min(92vw, 330px);
-    right: -44px;
-  }
-
-  .onb-bills-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .onboarding-progress-bar {
-    gap: 6px;
-  }
-
-  .onb-step-pill span:last-child {
-    display: none;
-  }
-}
-
 /* =========================================================
    NEW UPGRADES: ONBOARDING, VARIABLE BILLS, INSTALLMENTS,
    MYR GROSS-TO-NET CALCULATOR & CALENDAR SYNC
@@ -4169,7 +4047,7 @@ button {
 
 .onb-bills-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
   max-height: 330px;
   overflow-y: auto;
@@ -4517,4 +4395,576 @@ button {
 .gcal-mini-link:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* =========================================================
+   RESPONSIVE BREAKPOINTS (MOBILE, TABLET & SMALL LAPTOP)
+   Placed last in cascade so mobile rules always win cleanly
+   ========================================================= */
+@media (max-width: 1160px) {
+  .kpi-grid,
+  .payday-metrics-grid,
+  .summary-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-split,
+  .calendar-layout,
+  .charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .auth-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auth-showcase {
+    padding: 24px 22px;
+  }
+
+  .auth-feature-list {
+    display: none;
+  }
+
+  .auth-form-panel {
+    padding: 24px 22px;
+  }
+
+  .sidebar {
+    transform: translateX(-100%);
+    box-shadow: var(--shadow-lg);
+    max-width: 84vw;
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .mobile-close-btn {
+    display: grid;
+  }
+
+  .mobile-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 22, 31, 0.55);
+    z-index: 25;
+  }
+
+  .main-wrapper {
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .hamburger-btn {
+    display: grid;
+  }
+
+  .top-header {
+    padding: 0 16px;
+  }
+
+  .page-content {
+    padding: 18px 16px 36px;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(62px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    z-index: 22;
+  }
+
+  .mob-tab {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    min-width: 0;
+    padding: 0 2px;
+  }
+
+  .mob-tab.active {
+    color: var(--accent);
+  }
+
+  .toast-banner {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    right: 14px;
+    left: 14px;
+  }
+}
+
+@media (max-width: 620px) {
+  .auth-page {
+    padding: 12px;
+  }
+
+  .auth-shell {
+    border-radius: 18px;
+  }
+
+  .auth-showcase,
+  .auth-form-panel {
+    padding: 20px 18px;
+  }
+
+  /* Compact, non-overflowing mobile top bar */
+  .top-header {
+    height: 60px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .header-left {
+    gap: 9px;
+  }
+
+  .hamburger-btn {
+    width: 35px;
+    height: 35px;
+  }
+
+  .page-heading h1 {
+    font-size: 16.5px;
+  }
+
+  .header-date-label {
+    font-size: 11px;
+  }
+
+  .header-right {
+    gap: 6px;
+  }
+
+  /* Theme toggle remains 1 tap away in the slide-out drawer */
+  .header-theme-btn {
+    display: none;
+  }
+
+  .header-add-btn span,
+  .header-profile-name,
+  .save-work-pill span {
+    display: none;
+  }
+
+  .header-icon-btn,
+  .save-work-pill,
+  .header-add-btn {
+    width: 35px;
+    height: 35px;
+    padding: 0;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .header-profile-chip {
+    height: 35px;
+    padding: 0 4px;
+    flex-shrink: 0;
+  }
+
+  .bell-popover {
+    position: fixed;
+    top: 66px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+
+  .page-content {
+    padding: 14px 12px 32px;
+  }
+
+  .view-stack {
+    gap: 14px;
+  }
+
+  .card {
+    padding: 16px;
+    border-radius: 15px;
+  }
+
+  .card-head {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .card-title-group h3 {
+    font-size: 15.5px;
+  }
+
+  /* Sample workspace banner */
+  .sample-notice {
+    padding: 11px 13px;
+    gap: 10px;
+  }
+
+  .sample-notice-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* Native-feel 2x2 KPI grid on phones so Payday Hero sits higher */
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 13px 14px;
+    border-radius: 13px;
+    gap: 6px;
+  }
+
+  .kpi-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  .kpi-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .kpi-label {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .kpi-value {
+    font-size: clamp(16px, 4.5vw, 20px);
+    word-break: break-word;
+  }
+
+  .kpi-foot {
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  /* Payday Countdown Hero */
+  .payday-hero {
+    padding: 18px 16px;
+    border-radius: 17px;
+  }
+
+  .payday-hero-main {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 14px;
+    margin: 16px 0 18px;
+  }
+
+  .payday-countdown-dial {
+    width: 76px;
+    height: 76px;
+  }
+
+  .dial-inner strong {
+    font-size: 24px;
+  }
+
+  .payday-headline {
+    font-size: 21px;
+  }
+
+  .payday-subtitle {
+    font-size: 12.5px;
+  }
+
+  .payday-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding-top: 14px;
+  }
+
+  .payday-metric {
+    padding: 11px;
+    gap: 8px;
+  }
+
+  .payday-metric-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .payday-metric-value {
+    font-size: 14.5px;
+    word-break: break-word;
+  }
+
+  /* Dashboard payment rows */
+  .payment-row {
+    gap: 10px;
+    padding: 11px 0;
+  }
+
+  .payment-row .cat-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .payment-row-title strong {
+    font-size: 13.5px;
+  }
+
+  .payment-amount {
+    font-size: 13.5px;
+  }
+
+  .due-chip {
+    font-size: 10.5px;
+    padding: 2px 7px;
+  }
+
+  .mark-paid-circle {
+    width: 30px;
+    height: 30px;
+  }
+
+  .status-progress-labels {
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+
+  /* Payments View toolbar, summary & items */
+  .payments-summary-strip {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .month-navigator-box {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .month-nav-title {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .mini-stat-pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+
+  .mini-stat-pill {
+    padding: 7px 9px;
+    min-width: 0;
+  }
+
+  .mini-stat-pill strong {
+    font-size: 12.5px;
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .filters-toolbar {
+    gap: 9px;
+    margin-bottom: 14px;
+  }
+
+  .search-input-wrap {
+    min-width: 0;
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .segmented-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .seg-tab {
+    padding: 6px 4px;
+    font-size: 11.5px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .filter-select {
+    width: 100%;
+  }
+
+  .detailed-payment-item {
+    flex-wrap: wrap;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .detailed-payment-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  /* Calendar View */
+  .calendar-topbar {
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .calendar-board-card {
+    padding: 12px;
+  }
+
+  .calendar-weekday-cell {
+    font-size: 10.5px;
+    padding: 4px 0;
+  }
+
+  .calendar-grid {
+    gap: 4px;
+  }
+
+  .calendar-cell {
+    min-height: 52px;
+    padding: 5px 4px;
+    border-radius: 8px;
+  }
+
+  .cal-today-tag {
+    display: none;
+  }
+
+  .cal-events-stack {
+    display: none;
+  }
+
+  .cal-mobile-dots {
+    display: flex;
+  }
+
+  /* Summary, Salary & Reminders Views */
+  .summary-metrics-grid,
+  .sync-btn-grid,
+  .field-row-2,
+  .onb-bills-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summary-tile.wide {
+    grid-column: span 1;
+  }
+
+  .allocation-legend {
+    gap: 10px 16px;
+  }
+
+  .salary-mgmt-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 9px;
+  }
+
+  .sal-stat-box {
+    min-width: 0;
+    padding: 10px 12px;
+  }
+
+  .sal-stat-box strong {
+    font-size: 14.5px;
+    word-break: break-word;
+  }
+
+  .salary-history-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .reminder-full-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 13px;
+  }
+
+  .reminder-full-right {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding-top: 9px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  /* Modals & Guided Setup Wizard */
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-card {
+    padding: 20px 16px;
+    border-radius: 16px;
+    max-height: 92vh;
+  }
+
+  .modal-close-btn {
+    top: 14px;
+    right: 14px;
+  }
+
+  .onboarding-modal-card {
+    width: 100%;
+  }
+
+  .onboarding-progress-bar {
+    gap: 6px;
+  }
+
+  .onb-step-pill span:last-child {
+    display: none;
+  }
+
+  .onb-live-summary,
+  .gross-apply-row {
+    flex-wrap: wrap;
+  }
+
+  .onb-actions-split {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 370px) {
+  .header-date-label {
+    display: none;
+  }
+
+  .kpi-grid,
+  .payday-metrics-grid,
+  .salary-mgmt-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

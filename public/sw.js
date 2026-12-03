@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nudgy-pwa-v1';
+const CACHE_NAME = 'nudgy-pwa-v2';
 const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/icon.svg', '/pwa-192.png'];
 
 self.addEventListener('install', (event) => {

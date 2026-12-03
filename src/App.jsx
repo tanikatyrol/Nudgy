@@ -856,7 +856,7 @@ export default function App() {
             {deferredInstallPrompt && (
               <button
                 type="button"
-                className="save-work-pill"
+                className="save-work-pill header-install-btn"
                 title="Install Nudgy as an app on your phone or computer"
                 onClick={handleInstallApp}
               >
@@ -868,7 +868,7 @@ export default function App() {
             {/* Save Work Button */}
             <button
               type="button"
-              className="save-work-pill"
+              className="save-work-pill header-save-btn"
               title="Save all work to your account"
               onClick={handleManualSave}
             >
@@ -878,7 +878,7 @@ export default function App() {
 
             <button
               type="button"
-              className="header-icon-btn"
+              className="header-icon-btn header-theme-btn"
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
