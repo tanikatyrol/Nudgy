@@ -252,10 +252,26 @@ export async function completeGoogleSignInWithToken({
         provider: 'google',
         token: data.token,
       };
-      const ws =
+      // If user previously customized a local browser workspace before cloud DB was attached, migrate it cleanly
+      const legacyLocalId = userIdFromEmail(sessionUser.email);
+      let ws =
         data.workspace && data.workspace.salary
           ? data.workspace
           : loadUserWorkspace(sessionUser.id);
+
+      if (data.isNewUser && isBrowser()) {
+        try {
+          const prevRaw = localStorage.getItem(`${WORKSPACE_PREFIX}${legacyLocalId}`);
+          const prevParsed = prevRaw ? JSON.parse(prevRaw) : null;
+          if (prevParsed && prevParsed.salary && prevParsed.isSample === false && !prevParsed.needsOnboarding) {
+            ws = prevParsed;
+            persistWorkspace(sessionUser, ws).catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      }
+
       saveLocalCacheWorkspace(sessionUser.id, ws);
       saveSession(sessionUser, remember);
       return {

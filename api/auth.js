@@ -61,7 +61,12 @@ async function verifyGoogleCredentials({ accessToken, idToken }) {
 }
 
 export default async function handler(req, res) {
-  const sql = await getSql();
+  let sql = null;
+  try {
+    sql = await getSql();
+  } catch (err) {
+    return sendJson(res, 500, { error: err?.message || 'Database initialization error' });
+  }
   const localMode = isLocalFileMode();
 
   if (req.method === 'GET') {
