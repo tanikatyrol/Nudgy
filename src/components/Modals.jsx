@@ -16,6 +16,10 @@ import { CATEGORIES, CURRENCIES } from '../data/defaultData';
 import {
   MONTH_NAMES,
   WEEKDAY_NAMES,
+  formatMoney,
+  formatMonthKey,
+  formatShortDate,
+  getToday,
   ordinal,
 } from '../utils/dateUtils';
 
@@ -30,6 +34,9 @@ export function PaymentModal({
 }) {
   const isEditing = Boolean(payment?.id);
 
+  const today = getToday();
+  const currentMonthKey = formatMonthKey(today.getFullYear(), today.getMonth());
+
   const [form, setForm] = useState({
     id: payment?.id || null,
     name: payment?.name || '',
@@ -39,6 +46,11 @@ export function PaymentModal({
     dueDay: payment?.dueDay ?? payment?.day ?? initialDay ?? 5,
     dueMonth: payment?.dueMonth ?? new Date().getMonth() + 1,
     weekday: payment?.weekday ?? 5,
+    isVariable: Boolean(payment?.isVariable),
+    isInstallment: Boolean(payment?.isInstallment),
+    installmentTotal: payment?.installmentTotal ?? 60,
+    installmentCurrent: payment?.installmentCurrent ?? 1,
+    installmentAnchorMonth: payment?.installmentAnchorMonth || currentMonthKey,
     notes: payment?.notes || '',
     isPaid: Boolean(initialIsPaid),
   });
@@ -48,6 +60,7 @@ export function PaymentModal({
   function handleSubmit(e) {
     e.preventDefault();
     if (!form.name.trim()) return;
+    const isInst = form.frequency === 'monthly' && Boolean(form.isInstallment);
     const payload = {
       ...(payment || {}),
       id: form.id,
@@ -58,6 +71,17 @@ export function PaymentModal({
       dueDay: Math.min(31, Math.max(1, Math.round(Number(form.dueDay) || 1))),
       dueMonth: Math.min(12, Math.max(1, Math.round(Number(form.dueMonth) || 1))),
       weekday: Math.min(6, Math.max(0, Math.round(Number(form.weekday) || 0))),
+      isVariable: Boolean(form.isVariable),
+      isInstallment: isInst,
+      installmentTotal: isInst
+        ? Math.max(1, Math.round(Number(form.installmentTotal) || 1))
+        : undefined,
+      installmentCurrent: isInst
+        ? Math.max(1, Math.round(Number(form.installmentCurrent) || 1))
+        : undefined,
+      installmentAnchorMonth: isInst
+        ? form.installmentAnchorMonth || currentMonthKey
+        : undefined,
       notes: form.notes.trim(),
     };
     onSave(payload, form.isPaid);
@@ -110,7 +134,11 @@ export function PaymentModal({
 
           <div className="field-row-2">
             <div className="field-group">
-              <label htmlFor="pay-amount">Amount ({currency})</label>
+              <label htmlFor="pay-amount">
+                {form.isVariable
+                  ? `Estimated / Budgeted (${currency})`
+                  : `Amount (${currency})`}
+              </label>
               <input
                 id="pay-amount"
                 type="number"
@@ -222,6 +250,73 @@ export function PaymentModal({
             </div>
           )}
 
+          {/* Smart Bill Options: Variable Amount & Loan Installment Tracker */}
+          <div className="smart-options-group">
+            <label className="smart-check-row">
+              <input
+                type="checkbox"
+                checked={form.isVariable}
+                onChange={(e) => setForm({ ...form, isVariable: e.target.checked })}
+              />
+              <div>
+                <strong>Variable bill amount each month</strong>
+                <span>
+                  Ideal for TNB electricity, water, or credit cards — enter actual paid
+                  amount each month
+                </span>
+              </div>
+            </label>
+
+            {form.frequency === 'monthly' && (
+              <label className="smart-check-row">
+                <input
+                  type="checkbox"
+                  checked={form.isInstallment}
+                  onChange={(e) =>
+                    setForm({ ...form, isInstallment: e.target.checked })
+                  }
+                />
+                <div>
+                  <strong>Track finite loan / installment progress</strong>
+                  <span>
+                    Ideal for Car Loan, BNPL (Atome / SPayLater) — auto-ends when finished
+                  </span>
+                </div>
+              </label>
+            )}
+
+            {form.frequency === 'monthly' && form.isInstallment && (
+              <div className="field-row-2 installment-sub-box">
+                <div className="field-group">
+                  <label htmlFor="pay-inst-curr">Current Installment #</label>
+                  <input
+                    id="pay-inst-curr"
+                    type="number"
+                    min="1"
+                    max="480"
+                    value={form.installmentCurrent}
+                    onChange={(e) =>
+                      setForm({ ...form, installmentCurrent: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="pay-inst-total">Total Installments</label>
+                  <input
+                    id="pay-inst-total"
+                    type="number"
+                    min="1"
+                    max="480"
+                    value={form.installmentTotal}
+                    onChange={(e) =>
+                      setForm({ ...form, installmentTotal: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Payment Status Segmented Selector */}
           <div className="field-group">
             <label>Current Month Payment Status</label>
@@ -296,6 +391,121 @@ export function PaymentModal({
                   </button>
                 </div>
               </div>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function MarkPaidModal({
+  occurrence,
+  currency = 'MYR',
+  onClose,
+  onConfirmPaid,
+  onMarkUnpaid,
+}) {
+  const [actualAmount, setActualAmount] = useState(
+    occurrence?.actualAmount ?? occurrence?.budgetAmount ?? occurrence?.amount ?? 0
+  );
+  const [paidNote, setPaidNote] = useState(occurrence?.paidNote || '');
+
+  const budget = Number(occurrence?.budgetAmount ?? occurrence?.amount ?? 0);
+  const entered = Math.max(0, Number(actualAmount) || 0);
+  const diff = Math.round((entered - budget) * 100) / 100;
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    onConfirmPaid(occurrence.occurrenceKey, {
+      actualAmount: entered,
+      paidNote: paidNote.trim(),
+    });
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mark-paid-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="modal-close-btn"
+          aria-label="Close modal"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+
+        <div className="modal-header-block">
+          <div className="modal-badge-icon teal">
+            <CheckCircle2 size={20} />
+          </div>
+          <div>
+            <span className="section-eyebrow">
+              {occurrence?.isVariable ? 'VARIABLE BILL SETTLEMENT' : 'RECORD PAYMENT'}
+            </span>
+            <h2 id="mark-paid-title">{occurrence?.name}</h2>
+            <small className="account-email-sub">
+              Due {occurrence?.dueDate ? formatShortDate(occurrence.dueDate) : ''} ·
+              Budgeted {formatMoney(budget, currency)}
+            </small>
+          </div>
+        </div>
+
+        <form className="modal-form" onSubmit={handleSubmit}>
+          <div className="field-group">
+            <label htmlFor="mp-actual-amt">Actual Amount Paid ({currency})</label>
+            <input
+              id="mp-actual-amt"
+              type="number"
+              required
+              min="0"
+              step="0.01"
+              autoFocus
+              value={actualAmount}
+              onChange={(e) => setActualAmount(e.target.value)}
+            />
+            {diff !== 0 && (
+              <small
+                className="field-hint"
+                style={{ color: diff > 0 ? 'var(--warning)' : 'var(--teal)', fontWeight: 600 }}
+              >
+                {diff > 0
+                  ? `+${formatMoney(diff, currency)} above ${formatMoney(budget, currency)} budget`
+                  : `${formatMoney(Math.abs(diff), currency)} under ${formatMoney(budget, currency)} budget`}
+              </small>
+            )}
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="mp-note">Receipt / Reference Note (Optional)</label>
+            <input
+              id="mp-note"
+              type="text"
+              maxLength={80}
+              placeholder="e.g. JomPAY Ref #94821, DuitNow receipt"
+              value={paidNote}
+              onChange={(e) => setPaidNote(e.target.value)}
+            />
+          </div>
+
+          <div className="modal-footer-actions">
+            <button type="submit" className="primary-btn full-width">
+              <Check size={16} /> Confirm Paid ({formatMoney(entered, currency)})
+            </button>
+            {occurrence?.isPaid && onMarkUnpaid && (
+              <button
+                type="button"
+                className="modal-delete-trigger"
+                onClick={() => onMarkUnpaid(occurrence.occurrenceKey)}
+              >
+                Mark back as Unpaid
+              </button>
             )}
           </div>
         </form>

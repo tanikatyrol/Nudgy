@@ -84,10 +84,105 @@ export const CURRENCIES = [
   { code: 'AUD', label: 'AUD (A$) — Australian Dollar' },
 ];
 
+export const COMMON_BILL_TEMPLATES = [
+  {
+    key: 'rent',
+    name: 'House Rent / Mortgage',
+    amount: 1200,
+    dueDay: 1,
+    category: 'Housing',
+    isVariable: false,
+    defaultSelected: true,
+  },
+  {
+    key: 'car',
+    name: 'Car Loan',
+    amount: 750,
+    dueDay: 5,
+    category: 'Loans',
+    isVariable: false,
+    isInstallment: true,
+    installmentTotal: 60,
+    installmentCurrent: 12,
+    defaultSelected: true,
+  },
+  {
+    key: 'tnb',
+    name: 'Electricity (TNB)',
+    amount: 150,
+    dueDay: 8,
+    category: 'Utilities',
+    isVariable: true,
+    defaultSelected: true,
+  },
+  {
+    key: 'water',
+    name: 'Water Bill',
+    amount: 35,
+    dueDay: 10,
+    category: 'Utilities',
+    isVariable: true,
+    defaultSelected: false,
+  },
+  {
+    key: 'internet',
+    name: 'Home Internet (Unifi / Time)',
+    amount: 129,
+    dueDay: 15,
+    category: 'Internet & Phone',
+    isVariable: false,
+    defaultSelected: true,
+  },
+  {
+    key: 'mobile',
+    name: 'Mobile Postpaid',
+    amount: 70,
+    dueDay: 20,
+    category: 'Internet & Phone',
+    isVariable: false,
+    defaultSelected: true,
+  },
+  {
+    key: 'ptptn',
+    name: 'PTPTN Study Loan',
+    amount: 180,
+    dueDay: 26,
+    category: 'Loans',
+    isVariable: false,
+    defaultSelected: false,
+  },
+  {
+    key: 'takaful',
+    name: 'Medical / Life Takaful',
+    amount: 200,
+    dueDay: 28,
+    category: 'Insurance',
+    isVariable: false,
+    defaultSelected: true,
+  },
+  {
+    key: 'creditcard',
+    name: 'Credit Card Statement',
+    amount: 450,
+    dueDay: 18,
+    category: 'Personal',
+    isVariable: true,
+    defaultSelected: false,
+  },
+  {
+    key: 'streaming',
+    name: 'Netflix / Spotify',
+    amount: 55,
+    dueDay: 3,
+    category: 'Subscriptions',
+    isVariable: false,
+    defaultSelected: false,
+  },
+];
+
 export function createInitialData(today = getToday()) {
   const currentMonthKey = formatMonthKey(today.getFullYear(), today.getMonth());
 
-  // Build 3 realistic previous salary history entries relative to `today`
   const salaryHistory = [1, 2, 3].map((monthsAgo) => {
     const payDate = clampDate(today.getFullYear(), today.getMonth() - monthsAgo, 25);
     const mKey = formatMonthKey(payDate.getFullYear(), payDate.getMonth());
@@ -119,7 +214,8 @@ export function createInitialData(today = getToday()) {
       dueDay: 1,
       category: 'Utilities',
       frequency: 'monthly',
-      notes: 'Paid via JomPAY auto-billing',
+      isVariable: true,
+      notes: 'Paid via JomPAY · Variable meter bill',
     },
     {
       id: 'pay-electricity',
@@ -128,7 +224,8 @@ export function createInitialData(today = getToday()) {
       dueDay: 1,
       category: 'Utilities',
       frequency: 'monthly',
-      notes: 'Tenaga Nasional residential meter',
+      isVariable: true,
+      notes: 'Tenaga Nasional residential meter (variable)',
     },
     {
       id: 'pay-cloud',
@@ -155,6 +252,10 @@ export function createInitialData(today = getToday()) {
       dueDay: 5,
       category: 'Loans',
       frequency: 'monthly',
+      isInstallment: true,
+      installmentTotal: 60,
+      installmentCurrent: 24,
+      installmentAnchorMonth: currentMonthKey,
       notes: 'Maybank Hire Purchase · Auto-debit',
     },
     {
@@ -195,13 +296,15 @@ export function createInitialData(today = getToday()) {
     },
   ];
 
-  // Mark 2 early-month payments as already paid for the current month so Paid vs Unpaid is immediately rich
   const paidOccurrences = {
     [`pay-condo-maint::${currentMonthKey}`]: {
       paidAt: formatDateISO(clampDate(today.getFullYear(), today.getMonth(), 1)),
+      actualAmount: 180,
     },
     [`pay-water::${currentMonthKey}`]: {
       paidAt: formatDateISO(clampDate(today.getFullYear(), today.getMonth(), 1)),
+      actualAmount: 35.6,
+      paidNote: 'Meter reading slightly lower this month',
     },
   };
 
@@ -216,6 +319,7 @@ export function createInitialData(today = getToday()) {
       savingsTargetPercent: 20,
       history: salaryHistory,
     },
+    extraIncomes: [],
     payments,
     paidOccurrences,
     reminderPrefs: {

@@ -8,10 +8,13 @@ import {
   Sparkles,
   Send,
   CalendarClock,
+  CalendarPlus,
+  ExternalLink,
   ShieldAlert,
 } from 'lucide-react';
 import { formatMoney, formatShortDate } from '../utils/dateUtils';
 import { getCategoryMeta } from '../data/defaultData';
+import { buildGoogleCalendarUrl } from '../utils/icsUtils';
 
 export default function RemindersView({
   reminders,
@@ -20,6 +23,7 @@ export default function RemindersView({
   notificationPermission,
   onEnableNotifications,
   onSendTestNotification,
+  onExportIcs,
   onTogglePaid,
   onConfirmSalaryReceived,
   currency,
@@ -139,9 +143,9 @@ export default function RemindersView({
                         <button
                           type="button"
                           className="status-word-btn"
-                          onClick={() => onTogglePaid(occ.occurrenceKey)}
+                          onClick={() => onTogglePaid(occ.occurrenceKey, occ)}
                         >
-                          Mark Paid
+                          {occ.isVariable ? 'Pay Exact' : 'Mark Paid'}
                         </button>
                       </div>
                     );
@@ -234,7 +238,22 @@ export default function RemindersView({
               >
                 <Send size={15} /> Send Test Reminder Alert
               </button>
+
+              {onExportIcs && (
+                <button
+                  type="button"
+                  className="secondary-btn full-width"
+                  onClick={onExportIcs}
+                >
+                  <CalendarPlus size={15} /> Sync Lock-Screen Calendar (.ics)
+                </button>
+              )}
             </div>
+            <small className="field-hint" style={{ display: 'block', marginTop: '8px' }}>
+              Syncing the <code>.ics</code> file adds automatic 3-day, 1-day, and 9 AM
+              due-date lock-screen alerts to Apple Calendar, Google Calendar, or Outlook —
+              even when Nudgy is closed.
+            </small>
           </div>
         </aside>
       </div>
@@ -243,6 +262,14 @@ export default function RemindersView({
 }
 
 function ReminderCard({ alert, currency, onTogglePaid, onConfirmSalaryReceived }) {
+  const gcalHref = alert.dueDate
+    ? buildGoogleCalendarUrl({
+        title: alert.title,
+        dueDate: alert.dueDate,
+        details: alert.message,
+      })
+    : null;
+
   return (
     <div className={`reminder-full-card ${alert.severity}`}>
       <div className="reminder-full-left">
@@ -258,23 +285,36 @@ function ReminderCard({ alert, currency, onTogglePaid, onConfirmSalaryReceived }
 
       <div className="reminder-full-right">
         <strong className="reminder-amt">{formatMoney(alert.amount, currency)}</strong>
-        {alert.occurrence ? (
-          <button
-            type="button"
-            className="alert-pay-btn"
-            onClick={() => onTogglePaid(alert.occurrence.occurrenceKey)}
-          >
-            <Check size={14} /> Mark as Paid
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="alert-pay-btn emerald"
-            onClick={onConfirmSalaryReceived}
-          >
-            <Check size={14} /> Confirm Salary
-          </button>
-        )}
+        <div className="reminder-action-cluster">
+          {gcalHref && (
+            <a
+              href={gcalHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="gcal-mini-link"
+              title="Add to Google Calendar"
+            >
+              <ExternalLink size={12} /> Google Cal
+            </a>
+          )}
+          {alert.occurrence ? (
+            <button
+              type="button"
+              className="alert-pay-btn"
+              onClick={() => onTogglePaid(alert.occurrence.occurrenceKey, alert.occurrence)}
+            >
+              <Check size={14} /> {alert.occurrence.isVariable ? 'Pay Exact' : 'Mark as Paid'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="alert-pay-btn emerald"
+              onClick={onConfirmSalaryReceived}
+            >
+              <Check size={14} /> Confirm Salary
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

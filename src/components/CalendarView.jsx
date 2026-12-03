@@ -7,6 +7,7 @@ import {
   Plus,
   Pencil,
   Calendar as CalendarIcon,
+  CalendarPlus,
 } from 'lucide-react';
 import {
   clampDate,
@@ -32,6 +33,7 @@ export default function CalendarView({
   onTogglePaid,
   onAddPaymentOnDay,
   onEditPayment,
+  onExportIcs,
 }) {
   const currency = salary?.currency || 'MYR';
   const todayISO = formatDateISO(today);
@@ -161,6 +163,17 @@ export default function CalendarView({
             <i className="cal-dot overdue" /> Overdue
           </span>
         </div>
+
+        {onExportIcs && (
+          <button
+            type="button"
+            className="secondary-sm-btn"
+            title="Download .ics calendar file for Apple Calendar, Google Calendar, or Outlook"
+            onClick={onExportIcs}
+          >
+            <CalendarPlus size={14} /> Sync Phone / Google Calendar (.ics)
+          </button>
+        )}
       </div>
 
       {/* Main Calendar + Day Inspector Layout */}
@@ -339,10 +352,10 @@ export default function CalendarView({
                     <button
                       type="button"
                       className={`inspector-toggle-btn ${occ.isPaid ? 'paid' : ''}`}
-                      onClick={() => onTogglePaid(occ.occurrenceKey)}
+                      onClick={() => onTogglePaid(occ.occurrenceKey, occ)}
                     >
                       <Check size={14} />
-                      {occ.isPaid ? 'Paid (Click to undo)' : 'Mark as Paid'}
+                      {occ.isPaid ? 'Paid (Click to undo)' : occ.isVariable ? 'Pay Exact Amount' : 'Mark as Paid'}
                     </button>
                   </div>
                 );

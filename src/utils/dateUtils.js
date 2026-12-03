@@ -1,5 +1,5 @@
 /**
- * Date, recurrence, currency, and financial calculation utilities.
+ * Date, recurrence, currency, installment, variable-bill, and MYR payroll utilities.
  * Handles 28, 29, 30, and 31-day months cleanly and deterministically.
  */
 
@@ -38,6 +38,13 @@ export function daysBetween(fromDate, toDate) {
 export function formatMonthKey(year, monthIndex) {
   const norm = normalizeYearMonth(year, monthIndex);
   return `${norm.year}-${String(norm.monthIndex + 1).padStart(2, '0')}`;
+}
+
+export function parseMonthKey(monthKey) {
+  if (!monthKey || typeof monthKey !== 'string' || !monthKey.includes('-')) return null;
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!y || !m) return null;
+  return { year: y, monthIndex: m - 1 };
 }
 
 export function formatDateISO(date) {
@@ -129,6 +136,38 @@ export const MONTH_NAMES = [
 ];
 
 /**
+ * Malaysian Statutory Net Take-Home Pay Estimator (EPF + SOCSO + EIS + optional PCB)
+ */
+export function calculateMalaysiaNetSalary(grossAmount, epfPercent = 11, customPcb = 0) {
+  const gross = Math.max(0, Number(grossAmount) || 0);
+  const epfRate = Math.max(0, Math.min(30, Number(epfPercent) || 11));
+  const epf = Math.round(gross * (epfRate / 100) * 100) / 100;
+  // PERKESO & EIS statutory employee caps (RM 6,000 wage ceiling -> RM 29.75 SOCSO, RM 11.90 EIS)
+  const cappedWage = Math.min(gross, 6000);
+  const socso = gross > 0 ? Math.min(29.75, Math.round(cappedWage * 0.005 * 100) / 100) : 0;
+  const eis = gross > 0 ? Math.min(11.9, Math.round(cappedWage * 0.002 * 100) / 100) : 0;
+  const pcb = Math.max(0, Number(customPcb) || 0);
+  const totalDeductions = Math.round((epf + socso + eis + pcb) * 100) / 100;
+  const net = Math.max(0, Math.round((gross - totalDeductions) * 100) / 100);
+  return {
+    gross,
+    epf,
+    epfRate,
+    socso,
+    eis,
+    pcb,
+    totalDeductions,
+    net,
+  };
+}
+
+export function getExtraIncomesForMonth(extraIncomes = [], monthKey) {
+  const items = (extraIncomes || []).filter((item) => item && item.monthKey === monthKey);
+  const total = items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  return { items, total };
+}
+
+/**
  * Calculates the next salary date and countdown relative to `today`.
  * Respects 28/29/30/31 day month clamping.
  */
@@ -179,8 +218,37 @@ export function getUpcomingSalarySchedule(salary, count = 6, today = getToday())
 }
 
 /**
+ * Computes installment progress for a monthly installment bill in a given (year, monthIndex).
+ * Returns null if not an installment plan, or `{ active: false }` if outside the installment window.
+ */
+export function getInstallmentStatusForMonth(payment, year, monthIndex, today = getToday()) {
+  if (!payment?.isInstallment) return null;
+  const total = Math.max(1, Math.round(Number(payment.installmentTotal) || 1));
+  const anchorParsed =
+    parseMonthKey(payment.installmentAnchorMonth) || {
+      year: today.getFullYear(),
+      monthIndex: today.getMonth(),
+    };
+  const anchorCurrent = Math.max(1, Math.round(Number(payment.installmentCurrent) || 1));
+  const monthsOffset = (year - anchorParsed.year) * 12 + (monthIndex - anchorParsed.monthIndex);
+  const current = anchorCurrent + monthsOffset;
+
+  if (current < 1 || current > total) {
+    return { active: false, current, total };
+  }
+
+  return {
+    active: true,
+    current,
+    total,
+    remainingAfterThis: Math.max(0, total - current),
+    percent: Math.min(100, Math.round((current / total) * 100)),
+  };
+}
+
+/**
  * Generates all recurring payment occurrences for a specific (year, monthIndex).
- * Supports monthly, weekly, and yearly frequencies and handles month-end clamping.
+ * Supports monthly, weekly, and yearly frequencies, month-end clamping, variable bills, and finite installments.
  */
 export function getOccurrencesForMonth(payments, paidMap = {}, year, monthIndex, today = getToday()) {
   const norm = normalizeYearMonth(year, monthIndex);
@@ -190,7 +258,6 @@ export function getOccurrencesForMonth(payments, paidMap = {}, year, monthIndex,
 
   for (const payment of payments || []) {
     const freq = payment.frequency || 'monthly';
-    const amount = Number(payment.amount) || 0;
 
     if (freq === 'weekly') {
       const targetWeekday = Number(payment.weekday ?? 5); // default Friday
@@ -199,9 +266,11 @@ export function getOccurrencesForMonth(payments, paidMap = {}, year, monthIndex,
         if (candidate.getDay() === targetWeekday) {
           const iso = formatDateISO(candidate);
           const occurrenceKey = `${payment.id}::${iso}`;
-          const isPaid = Boolean(paidMap[occurrenceKey]);
+          const paidEntry = paidMap[occurrenceKey];
           const daysDiff = daysBetween(today, candidate);
-          occurrences.push(buildOccurrence(payment, candidate, occurrenceKey, isPaid, daysDiff, false));
+          occurrences.push(
+            buildOccurrence(payment, candidate, occurrenceKey, paidEntry, daysDiff, false, null)
+          );
         }
       }
     } else if (freq === 'yearly') {
@@ -210,21 +279,42 @@ export function getOccurrencesForMonth(payments, paidMap = {}, year, monthIndex,
         const dueDay = Number(payment.dueDay || payment.day || 1);
         const dueDate = clampDate(norm.year, norm.monthIndex, dueDay);
         const occurrenceKey = `${payment.id}::${norm.year}`;
-        const isPaid = Boolean(paidMap[occurrenceKey]);
+        const paidEntry = paidMap[occurrenceKey];
         const daysDiff = daysBetween(today, dueDate);
         occurrences.push(
-          buildOccurrence(payment, dueDate, occurrenceKey, isPaid, daysDiff, dueDay > maxDays)
+          buildOccurrence(
+            payment,
+            dueDate,
+            occurrenceKey,
+            paidEntry,
+            daysDiff,
+            dueDay > maxDays,
+            null
+          )
         );
       }
     } else {
-      // Monthly (default)
+      // Monthly (default) — check installment window if configured
+      const instStatus = getInstallmentStatusForMonth(payment, norm.year, norm.monthIndex, today);
+      if (instStatus && !instStatus.active) {
+        continue;
+      }
+
       const dueDay = Number(payment.dueDay || payment.day || 1);
       const dueDate = clampDate(norm.year, norm.monthIndex, dueDay);
       const occurrenceKey = `${payment.id}::${monthKey}`;
-      const isPaid = Boolean(paidMap[occurrenceKey]);
+      const paidEntry = paidMap[occurrenceKey];
       const daysDiff = daysBetween(today, dueDate);
       occurrences.push(
-        buildOccurrence(payment, dueDate, occurrenceKey, isPaid, daysDiff, dueDay > maxDays)
+        buildOccurrence(
+          payment,
+          dueDate,
+          occurrenceKey,
+          paidEntry,
+          daysDiff,
+          dueDay > maxDays,
+          instStatus
+        )
       );
     }
   }
@@ -236,7 +326,28 @@ export function getOccurrencesForMonth(payments, paidMap = {}, year, monthIndex,
   });
 }
 
-function buildOccurrence(payment, dueDate, occurrenceKey, isPaid, daysDiff, isClamped) {
+function buildOccurrence(
+  payment,
+  dueDate,
+  occurrenceKey,
+  paidEntry,
+  daysDiff,
+  isClamped,
+  installmentInfo
+) {
+  const isPaid = Boolean(paidEntry);
+  const budgetAmount = Number(payment.amount) || 0;
+  const hasCustomActual =
+    isPaid &&
+    paidEntry &&
+    typeof paidEntry === 'object' &&
+    paidEntry.actualAmount !== undefined &&
+    paidEntry.actualAmount !== null &&
+    paidEntry.actualAmount !== '';
+  const actualAmount = hasCustomActual ? Math.max(0, Number(paidEntry.actualAmount) || 0) : null;
+  const effectiveAmount = actualAmount !== null ? actualAmount : budgetAmount;
+  const variance = actualAmount !== null ? actualAmount - budgetAmount : 0;
+
   let status = 'upcoming';
   if (isPaid) {
     status = 'paid';
@@ -252,7 +363,14 @@ function buildOccurrence(payment, dueDate, occurrenceKey, isPaid, daysDiff, isCl
     occurrenceKey,
     paymentId: payment.id,
     name: payment.name,
-    amount: Number(payment.amount) || 0,
+    amount: effectiveAmount,
+    budgetAmount,
+    actualAmount,
+    variance,
+    isVariable: Boolean(payment.isVariable),
+    installmentInfo: installmentInfo || null,
+    paidNote: (paidEntry && typeof paidEntry === 'object' && paidEntry.paidNote) || '',
+    paidAt: (paidEntry && typeof paidEntry === 'object' && paidEntry.paidAt) || null,
     category: payment.category || 'Other',
     frequency: payment.frequency || 'monthly',
     notes: payment.notes || '',
@@ -271,7 +389,6 @@ function buildOccurrence(payment, dueDate, occurrenceKey, isPaid, daysDiff, isCl
 
 /**
  * Calculates unpaid payment occurrences due before the next salary date
- * (including any unpaid overdue bills in the current month and upcoming bills before payday).
  */
 export function getBillsBeforePayday(payments, paidMap, nextSalaryDate, today = getToday()) {
   const currentMonthOccurrences = getOccurrencesForMonth(
@@ -289,7 +406,6 @@ export function getBillsBeforePayday(payments, paidMap, nextSalaryDate, today = 
     today
   );
 
-  // Deduplicate by occurrenceKey in case today and next month overlap logic
   const seen = new Set();
   const combined = [];
   for (const occ of [...currentMonthOccurrences, ...nextMonthOccurrences]) {
@@ -299,7 +415,6 @@ export function getBillsBeforePayday(payments, paidMap, nextSalaryDate, today = 
     }
   }
 
-  // Bills that fall due on or after today and strictly before nextSalaryDate (or on today if payday is today)
   const upcomingBeforePayday = combined.filter((occ) => {
     if (occ.isPaid) return false;
     if (daysBetween(today, nextSalaryDate) === 0) {
@@ -308,7 +423,6 @@ export function getBillsBeforePayday(payments, paidMap, nextSalaryDate, today = 
     return occ.dueDate >= today && occ.dueDate < nextSalaryDate;
   });
 
-  // Also capture overdue unpaid bills from the current month so user sees complete commitment
   const overdueUnpaid = currentMonthOccurrences.filter(
     (occ) => !occ.isPaid && occ.dueDate < today
   );
@@ -325,13 +439,7 @@ export function getBillsBeforePayday(payments, paidMap, nextSalaryDate, today = 
 }
 
 /**
- * Computes active reminders and alerts based on user's reminder rules:
- * - Overdue unpaid payments
- * - Due today (0 days)
- * - 1 day before due date (1 day)
- * - 3 days before due date (3 days)
- * - Salary arrival notification (payday today or within 1 day)
- * Plus a secondary "Heads-up (2 to 7 days)" list so nothing slips between milestones.
+ * Computes active reminders and alerts based on user's reminder rules
  */
 export function getActiveReminders(payments, paidMap, salary, reminderPrefs = {}, today = getToday()) {
   const prefs = {
@@ -370,7 +478,6 @@ export function getActiveReminders(payments, paidMap, salary, reminderPrefs = {}
   const alerts = [];
   const headsUp = [];
 
-  // Check salary reminder
   const salaryInfo = getNextSalaryInfo(salary, today);
   const currentMonthSalaryKey = formatMonthKey(today.getFullYear(), today.getMonth());
   const salaryReceivedThisMonth = (salary?.history || []).some(
@@ -466,7 +573,6 @@ export function getActiveReminders(payments, paidMap, salary, reminderPrefs = {}
     }
   }
 
-  // Sort alerts: overdue first, then due-today, 1-day, 3-day, salary
   const priority = { overdue: 0, 'due-today': 1, '1-day': 2, '3-day': 3, salary: 4 };
   alerts.sort((a, b) => {
     const pDiff = (priority[a.type] ?? 9) - (priority[b.type] ?? 9);
@@ -477,34 +583,25 @@ export function getActiveReminders(payments, paidMap, salary, reminderPrefs = {}
   return { alerts, headsUp };
 }
 
-/**
- * Generates calendar cells (including leading/trailing padding days) for a given month.
- * Starts week on Monday (standard in Malaysia / ISO).
- */
 export function getCalendarGrid(year, monthIndex) {
   const norm = normalizeYearMonth(year, monthIndex);
   const firstOfMonth = new Date(norm.year, norm.monthIndex, 1);
   const totalDays = daysInMonth(norm.year, norm.monthIndex);
-
-  // Convert JS Sunday=0..Saturday=6 to Monday=0..Sunday=6
   const startOffset = (firstOfMonth.getDay() + 6) % 7;
 
   const cells = [];
 
-  // Previous month padding
   const prevMonthDays = daysInMonth(norm.year, norm.monthIndex - 1);
   for (let i = startOffset - 1; i >= 0; i--) {
     const d = new Date(norm.year, norm.monthIndex - 1, prevMonthDays - i);
     cells.push({ date: d, iso: formatDateISO(d), inCurrentMonth: false });
   }
 
-  // Current month days
   for (let day = 1; day <= totalDays; day++) {
     const d = new Date(norm.year, norm.monthIndex, day);
     cells.push({ date: d, iso: formatDateISO(d), inCurrentMonth: true });
   }
 
-  // Next month padding up to complete weeks (35 or 42 cells)
   const targetLength = cells.length <= 35 ? 35 : 42;
   let nextDay = 1;
   while (cells.length < targetLength) {

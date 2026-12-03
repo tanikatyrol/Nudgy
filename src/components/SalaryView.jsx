@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   CircleDollarSign,
   CalendarClock,
@@ -8,13 +8,18 @@ import {
   Sparkles,
   History,
   Save,
+  Calculator,
+  TrendingUp,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/defaultData';
 import {
+  calculateMalaysiaNetSalary,
   formatDateISO,
   formatFullDate,
   formatMoney,
   formatMonthKey,
+  formatMonthYear,
+  getExtraIncomesForMonth,
   getUpcomingSalarySchedule,
   ordinal,
   parseDateISO,
@@ -23,16 +28,41 @@ import {
 export default function SalaryView({
   salary,
   salaryInfo,
+  extraIncomes = [],
   today,
   onSaveSalary,
   onAddSalaryRecord,
   onDeleteSalaryRecord,
+  onAddExtraIncome,
+  onDeleteExtraIncome,
 }) {
   const [form, setForm] = useState({
     amount: salary.amount ?? 6000,
     day: salary.day ?? 25,
     currency: salary.currency || 'MYR',
     employer: salary.employer || 'Primary Monthly Salary',
+  });
+
+  // MYR Gross-to-Net Calculator state
+  const [showGrossCalc, setShowGrossCalc] = useState(false);
+  const [grossVal, setGrossVal] = useState(6800);
+  const [epfPercent, setEpfPercent] = useState(11);
+  const [pcbVal, setPcbVal] = useState(0);
+  const netResult = useMemo(
+    () => calculateMalaysiaNetSalary(grossVal, epfPercent, pcbVal),
+    [grossVal, epfPercent, pcbVal]
+  );
+
+  // Extra income / bonus state
+  const currentMonthKey = formatMonthKey(today.getFullYear(), today.getMonth());
+  const { items: currentExtraItems, total: currentExtraTotal } = useMemo(
+    () => getExtraIncomesForMonth(extraIncomes, currentMonthKey),
+    [extraIncomes, currentMonthKey]
+  );
+  const [showAddExtra, setShowAddExtra] = useState(false);
+  const [extraForm, setExtraForm] = useState({
+    label: '',
+    amount: '',
   });
 
   const [showAddHistory, setShowAddHistory] = useState(false);
@@ -74,6 +104,20 @@ export default function SalaryView({
     setShowAddHistory(false);
   }
 
+  function handleSaveExtraIncome(e) {
+    e.preventDefault();
+    if (!extraForm.label.trim() || !onAddExtraIncome) return;
+    onAddExtraIncome({
+      id: `extra-${Date.now()}`,
+      monthKey: currentMonthKey,
+      dateISO: formatDateISO(today),
+      label: extraForm.label.trim(),
+      amount: Math.max(0, Number(extraForm.amount) || 0),
+    });
+    setExtraForm({ label: '', amount: '' });
+    setShowAddExtra(false);
+  }
+
   const countdownLabel =
     salaryInfo.daysUntil === 0
       ? 'Payday is today!'
@@ -97,12 +141,12 @@ export default function SalaryView({
         </div>
         <div className="salary-mgmt-stats">
           <div className="sal-stat-box">
-            <span>Expected Salary</span>
+            <span>Base Salary</span>
             <strong>{formatMoney(salaryInfo.expectedAmount, currency)}</strong>
           </div>
           <div className="sal-stat-box">
-            <span>Next Payday</span>
-            <strong>{formatFullDate(salaryInfo.nextDate)}</strong>
+            <span>Extra This Month</span>
+            <strong>{formatMoney(currentExtraTotal, currency)}</strong>
           </div>
           <div className="sal-stat-box">
             <span>Historical Logged</span>
@@ -138,7 +182,7 @@ export default function SalaryView({
 
             <div className="field-row-2">
               <div className="field-group">
-                <label htmlFor="sal-amount">Monthly Salary Amount ({form.currency})</label>
+                <label htmlFor="sal-amount">Net Monthly Salary ({form.currency})</label>
                 <input
                   id="sal-amount"
                   type="number"
@@ -163,6 +207,85 @@ export default function SalaryView({
                 />
               </div>
             </div>
+
+            {form.currency === 'MYR' && (
+              <div className="gross-net-helper-box">
+                <button
+                  type="button"
+                  className="gross-calc-toggle"
+                  onClick={() => setShowGrossCalc(!showGrossCalc)}
+                >
+                  <Calculator size={14} />
+                  <span>
+                    {showGrossCalc
+                      ? 'Hide MYR Gross-to-Net (EPF / SOCSO / EIS) Calculator'
+                      : 'Calculate MYR Net Salary from Gross (EPF / SOCSO / EIS)'}
+                  </span>
+                </button>
+
+                {showGrossCalc && (
+                  <div className="gross-calc-panel">
+                    <div className="field-row-2">
+                      <div className="field-group">
+                        <label>Gross Salary (RM)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={grossVal}
+                          onChange={(e) => setGrossVal(e.target.value)}
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label>EPF Employee %</label>
+                        <select
+                          value={epfPercent}
+                          onChange={(e) => setEpfPercent(Number(e.target.value))}
+                        >
+                          <option value={11}>11% (Standard KWSP)</option>
+                          <option value={9}>9%</option>
+                          <option value={12}>12%</option>
+                          <option value={0}>0% (Exempt)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="field-group">
+                      <label>Optional Monthly PCB / Tax (RM)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={pcbVal}
+                        onChange={(e) => setPcbVal(e.target.value)}
+                      />
+                    </div>
+                    <div className="gross-deduction-pills">
+                      <span>EPF: -{formatMoney(netResult.epf, 'MYR')}</span>
+                      <span>SOCSO: -{formatMoney(netResult.socso, 'MYR')}</span>
+                      <span>EIS: -{formatMoney(netResult.eis, 'MYR')}</span>
+                      {netResult.pcb > 0 && (
+                        <span>PCB: -{formatMoney(netResult.pcb, 'MYR')}</span>
+                      )}
+                    </div>
+                    <div className="gross-apply-row">
+                      <div>
+                        <small>Estimated Net Take-Home</small>
+                        <strong>{formatMoney(netResult.net, 'MYR')}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary-sm-btn"
+                        onClick={() => {
+                          setForm({ ...form, amount: netResult.net });
+                          setShowGrossCalc(false);
+                        }}
+                      >
+                        Apply {formatMoney(netResult.net, 'MYR')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="field-group">
               <label htmlFor="sal-currency">Default Currency</label>
@@ -216,120 +339,221 @@ export default function SalaryView({
           </div>
         </section>
 
-        {/* Previous Salary Payments History */}
-        <section className="card">
-          <div className="card-head">
-            <div className="card-title-group">
-              <span className="section-eyebrow">PAYMENT LOG</span>
-              <h3>
-                <History size={18} className="inline-title-icon" /> Previous Salary Payments
-              </h3>
-            </div>
-            <button
-              type="button"
-              className="secondary-sm-btn"
-              onClick={() => {
-                setHistForm({
-                  dateISO: formatDateISO(today),
-                  amount: salary.amount ?? 6000,
-                  note: 'Monthly salary credited',
-                });
-                setShowAddHistory(!showAddHistory);
-              }}
-            >
-              <Plus size={14} /> {showAddHistory ? 'Cancel' : 'Record Salary'}
-            </button>
-          </div>
-
-          {showAddHistory && (
-            <form className="inline-record-form" onSubmit={handleAddRecord}>
-              <div className="field-row-2">
-                <div className="field-group">
-                  <label htmlFor="hist-date">Date Received</label>
-                  <input
-                    id="hist-date"
-                    type="date"
-                    required
-                    value={histForm.dateISO}
-                    onChange={(e) =>
-                      setHistForm({ ...histForm, dateISO: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="hist-amt">Amount ({currency})</label>
-                  <input
-                    id="hist-amt"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    value={histForm.amount}
-                    onChange={(e) =>
-                      setHistForm({ ...histForm, amount: e.target.value })
-                    }
-                  />
-                </div>
+        {/* Right Column: Extra Income This Month + Previous Salary Payments History */}
+        <div className="view-stack">
+          <section className="card">
+            <div className="card-head">
+              <div className="card-title-group">
+                <span className="section-eyebrow">SIDE INCOME &amp; BONUSES</span>
+                <h3>
+                  <TrendingUp size={18} className="inline-title-icon" /> Extra Income ·{' '}
+                  {formatMonthYear(today)}
+                </h3>
               </div>
-              <div className="field-group">
-                <label htmlFor="hist-note">Notes / Bonus Details</label>
-                <input
-                  id="hist-note"
-                  type="text"
-                  maxLength={80}
-                  placeholder="e.g. Monthly salary + allowance"
-                  value={histForm.note}
-                  onChange={(e) => setHistForm({ ...histForm, note: e.target.value })}
-                />
-              </div>
-              <button type="submit" className="primary-btn full-width">
-                <CheckCircle2 size={15} /> Save Salary Record
+              <button
+                type="button"
+                className="secondary-sm-btn"
+                onClick={() => setShowAddExtra(!showAddExtra)}
+              >
+                <Plus size={14} /> {showAddExtra ? 'Cancel' : 'Add Bonus / Side Income'}
               </button>
-            </form>
-          )}
-
-          {historyList.length === 0 ? (
-            <div className="empty-state-box compact">
-              <div className="empty-badge">
-                <Sparkles size={20} />
-              </div>
-              <strong>No previous salary records yet</strong>
-              <p>Record each payday to track your actual monthly earnings over time.</p>
             </div>
-          ) : (
-            <div className="salary-history-list">
-              {historyList.map((entry) => {
-                const d = parseDateISO(entry.dateISO);
-                return (
-                  <div key={entry.id} className="salary-history-row">
+
+            <p className="card-helper-text">
+              Log freelance payouts, commissions, allowances, or bonuses for this month —
+              automatically included in your Remaining Balance.
+            </p>
+
+            {showAddExtra && (
+              <form className="inline-record-form" onSubmit={handleSaveExtraIncome}>
+                <div className="field-row-2">
+                  <div className="field-group">
+                    <label htmlFor="ext-label">Income Source</label>
+                    <input
+                      id="ext-label"
+                      type="text"
+                      required
+                      maxLength={60}
+                      placeholder="e.g. Freelance Project, Bonus"
+                      value={extraForm.label}
+                      onChange={(e) =>
+                        setExtraForm({ ...extraForm, label: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="ext-amt">Amount ({currency})</label>
+                    <input
+                      id="ext-amt"
+                      type="number"
+                      required
+                      min="0.01"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={extraForm.amount}
+                      onChange={(e) =>
+                        setExtraForm({ ...extraForm, amount: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <button type="submit" className="primary-btn full-width">
+                  <Plus size={15} /> Add Extra Income
+                </button>
+              </form>
+            )}
+
+            {currentExtraItems.length === 0 ? (
+              <div className="empty-state-box compact">
+                <span>No extra income logged for {formatMonthYear(today)} yet.</span>
+              </div>
+            ) : (
+              <div className="salary-history-list">
+                {currentExtraItems.map((item) => (
+                  <div key={item.id} className="salary-history-row">
                     <div className="sal-hist-icon">
-                      <CheckCircle2 size={18} />
+                      <TrendingUp size={16} />
                     </div>
                     <div className="sal-hist-info">
-                      <strong>{formatFullDate(d)}</strong>
-                      <span>{entry.note || 'Monthly salary received'}</span>
+                      <strong>{item.label}</strong>
+                      <span>Added for {formatMonthYear(today)}</span>
                     </div>
                     <div className="sal-hist-right">
                       <strong className="text-emerald">
-                        + {formatMoney(entry.amount, currency)}
+                        + {formatMoney(item.amount, currency)}
                       </strong>
-                      <span className="due-chip paid">{entry.status || 'Received'}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="icon-action-btn danger"
-                      aria-label="Delete salary record"
-                      title="Delete record"
-                      onClick={() => onDeleteSalaryRecord(entry.id)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {onDeleteExtraIncome && (
+                      <button
+                        type="button"
+                        className="icon-action-btn danger"
+                        aria-label="Delete extra income"
+                        onClick={() => onDeleteExtraIncome(item.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div className="card-title-group">
+                <span className="section-eyebrow">PAYMENT LOG</span>
+                <h3>
+                  <History size={18} className="inline-title-icon" /> Previous Salary
+                  Payments
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="secondary-sm-btn"
+                onClick={() => {
+                  setHistForm({
+                    dateISO: formatDateISO(today),
+                    amount: salary.amount ?? 6000,
+                    note: 'Monthly salary credited',
+                  });
+                  setShowAddHistory(!showAddHistory);
+                }}
+              >
+                <Plus size={14} /> {showAddHistory ? 'Cancel' : 'Record Salary'}
+              </button>
             </div>
-          )}
-        </section>
+
+            {showAddHistory && (
+              <form className="inline-record-form" onSubmit={handleAddRecord}>
+                <div className="field-row-2">
+                  <div className="field-group">
+                    <label htmlFor="hist-date">Date Received</label>
+                    <input
+                      id="hist-date"
+                      type="date"
+                      required
+                      value={histForm.dateISO}
+                      onChange={(e) =>
+                        setHistForm({ ...histForm, dateISO: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="hist-amt">Amount ({currency})</label>
+                    <input
+                      id="hist-amt"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={histForm.amount}
+                      onChange={(e) =>
+                        setHistForm({ ...histForm, amount: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="hist-note">Notes / Bonus Details</label>
+                  <input
+                    id="hist-note"
+                    type="text"
+                    maxLength={80}
+                    placeholder="e.g. Monthly salary + allowance"
+                    value={histForm.note}
+                    onChange={(e) => setHistForm({ ...histForm, note: e.target.value })}
+                  />
+                </div>
+                <button type="submit" className="primary-btn full-width">
+                  <CheckCircle2 size={15} /> Save Salary Record
+                </button>
+              </form>
+            )}
+
+            {historyList.length === 0 ? (
+              <div className="empty-state-box compact">
+                <div className="empty-badge">
+                  <Sparkles size={20} />
+                </div>
+                <strong>No previous salary records yet</strong>
+                <p>Record each payday to track your actual monthly earnings over time.</p>
+              </div>
+            ) : (
+              <div className="salary-history-list">
+                {historyList.map((entry) => {
+                  const d = parseDateISO(entry.dateISO);
+                  return (
+                    <div key={entry.id} className="salary-history-row">
+                      <div className="sal-hist-icon">
+                        <CheckCircle2 size={18} />
+                      </div>
+                      <div className="sal-hist-info">
+                        <strong>{formatFullDate(d)}</strong>
+                        <span>{entry.note || 'Monthly salary received'}</span>
+                      </div>
+                      <div className="sal-hist-right">
+                        <strong className="text-emerald">
+                          + {formatMoney(entry.amount, currency)}
+                        </strong>
+                        <span className="due-chip paid">{entry.status || 'Received'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-action-btn danger"
+                        aria-label="Delete salary record"
+                        title="Delete record"
+                        onClick={() => onDeleteSalaryRecord(entry.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -115,6 +115,12 @@ function buildStarterWorkspace(starterMode) {
       // fall through
     }
   }
+  if (starterMode === 'guided') {
+    return {
+      ...createBlankData(),
+      needsOnboarding: true,
+    };
+  }
   if (starterMode === 'blank') {
     return createBlankData();
   }

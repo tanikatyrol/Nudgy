@@ -61,7 +61,7 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
-  const [starterMode, setStarterMode] = useState(hasLegacy ? 'legacy' : 'sample');
+  const [starterMode, setStarterMode] = useState(hasLegacy ? 'legacy' : 'guided');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -432,6 +432,23 @@ export default function AuthScreen({ theme, onToggleTheme, onAuthenticated }) {
                       </div>
                     </label>
                   )}
+
+                  <label
+                    className={`starter-radio-card ${
+                      starterMode === 'guided' ? 'selected' : ''
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="starter"
+                      checked={starterMode === 'guided'}
+                      onChange={() => setStarterMode('guided')}
+                    />
+                    <div>
+                      <strong>Guided 30-sec personalized setup</strong>
+                      <span>Pick your salary, payday &amp; bills in 3 quick steps</span>
+                    </div>
+                  </label>
 
                   <label
                     className={`starter-radio-card ${

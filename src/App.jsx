@@ -17,6 +17,8 @@ import {
   ChevronRight,
   LogOut,
   Save,
+  Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import { createInitialData } from './data/defaultData';
 import {
@@ -26,10 +28,12 @@ import {
   formatMonthKey,
   getActiveReminders,
   getBillsBeforePayday,
+  getExtraIncomesForMonth,
   getNextSalaryInfo,
   getOccurrencesForMonth,
   getToday,
 } from './utils/dateUtils';
+import { downloadNudgyIcs } from './utils/icsUtils';
 import {
   clearSession,
   fetchRemoteWorkspace,
@@ -46,8 +50,10 @@ import CalendarView from './components/CalendarView';
 import SummaryView from './components/SummaryView';
 import SalaryView from './components/SalaryView';
 import RemindersView from './components/RemindersView';
+import OnboardingModal from './components/OnboardingModal';
 import {
   AccountModal,
+  MarkPaidModal,
   PaymentModal,
   SalaryQuickModal,
 } from './components/Modals';
@@ -109,6 +115,17 @@ export default function App() {
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handler = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
 
   const [notificationPermission, setNotificationPermission] = useState(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -257,6 +274,11 @@ export default function App() {
     [data.salary, currentMonthKey]
   );
 
+  const { total: currentExtraIncomeTotal } = useMemo(
+    () => getExtraIncomesForMonth(data.extraIncomes, currentMonthKey),
+    [data.extraIncomes, currentMonthKey]
+  );
+
   // Browser Web Notification dispatcher for due/3d/1d/payday reminders
   useEffect(() => {
     if (!user || notificationPermission !== 'granted') return;
@@ -349,14 +371,23 @@ export default function App() {
     );
   }
 
-  function handleTogglePaid(occurrenceKey) {
+  function handleTogglePaid(occurrenceKey, occurrenceObj = null) {
+    const alreadyPaid = Boolean(data.paidOccurrences?.[occurrenceKey]);
+    if (!alreadyPaid && occurrenceObj?.isVariable) {
+      setModal({ type: 'mark-paid', occurrence: occurrenceObj });
+      return;
+    }
+
     setData((prev) => {
       const nextPaid = { ...(prev.paidOccurrences || {}) };
       const wasPaid = Boolean(nextPaid[occurrenceKey]);
       if (wasPaid) {
         delete nextPaid[occurrenceKey];
       } else {
-        nextPaid[occurrenceKey] = { paidAt: formatDateISO(today) };
+        nextPaid[occurrenceKey] = {
+          paidAt: formatDateISO(today),
+          actualAmount: occurrenceObj ? Number(occurrenceObj.budgetAmount ?? occurrenceObj.amount) : undefined,
+        };
       }
       showToast(wasPaid ? 'Marked payment as unpaid' : 'Payment marked as paid & saved!');
       return {
@@ -364,6 +395,84 @@ export default function App() {
         paidOccurrences: nextPaid,
       };
     });
+  }
+
+  function handleConfirmMarkPaid(occurrenceKey, { actualAmount, paidNote }) {
+    setData((prev) => ({
+      ...prev,
+      isSample: false,
+      paidOccurrences: {
+        ...(prev.paidOccurrences || {}),
+        [occurrenceKey]: {
+          paidAt: formatDateISO(today),
+          actualAmount,
+          paidNote,
+        },
+      },
+    }));
+    setModal(null);
+    showToast(`Recorded ${formatMoney(actualAmount, currency)} payment!`);
+  }
+
+  function handleMarkUnpaidFromModal(occurrenceKey) {
+    setData((prev) => {
+      const nextPaid = { ...(prev.paidOccurrences || {}) };
+      delete nextPaid[occurrenceKey];
+      return { ...prev, paidOccurrences: nextPaid };
+    });
+    setModal(null);
+    showToast('Marked back as unpaid');
+  }
+
+  function handleAddExtraIncome(entry) {
+    setData((prev) => ({
+      ...prev,
+      isSample: false,
+      extraIncomes: [entry, ...(prev.extraIncomes || [])],
+    }));
+    showToast(`Added +${formatMoney(entry.amount, currency)} (${entry.label})`);
+  }
+
+  function handleDeleteExtraIncome(id) {
+    setData((prev) => ({
+      ...prev,
+      extraIncomes: (prev.extraIncomes || []).filter((item) => item.id !== id),
+    }));
+    showToast('Removed extra income entry');
+  }
+
+  function handleExportIcs() {
+    downloadNudgyIcs({
+      salary: data.salary,
+      payments: data.payments,
+      paidOccurrences: data.paidOccurrences,
+      monthsAhead: 6,
+      today,
+    });
+    showToast('Calendar file (.ics) downloaded — open it to add lock-screen reminders!');
+  }
+
+  async function handleInstallApp() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      showToast('Nudgy installed to your device!');
+      setDeferredInstallPrompt(null);
+    }
+  }
+
+  function handleCompleteOnboarding({ salary: nextSalary, payments: nextPayments }) {
+    setData((prev) => ({
+      ...prev,
+      isSample: false,
+      needsOnboarding: false,
+      salary: nextSalary,
+      payments: nextPayments,
+      paidOccurrences: {},
+    }));
+    setModal(null);
+    showToast('Your personalized workspace is ready & saved!');
   }
 
   function handleSavePayment(paymentPayload, markPaidForView) {
@@ -744,6 +853,18 @@ export default function App() {
           </div>
 
           <div className="header-right">
+            {deferredInstallPrompt && (
+              <button
+                type="button"
+                className="save-work-pill"
+                title="Install Nudgy as an app on your phone or computer"
+                onClick={handleInstallApp}
+              >
+                <Smartphone size={14} />
+                <span>Install App</span>
+              </button>
+            )}
+
             {/* Save Work Button */}
             <button
               type="button"
@@ -870,12 +991,14 @@ export default function App() {
             <DashboardView
               salary={data.salary}
               salaryInfo={salaryInfo}
+              extraIncomeTotal={currentExtraIncomeTotal}
               currentMonthDate={currentMonthDate}
               currentOccurrences={currentOccurrences}
               billsBeforePayday={billsBeforePayday}
               reminders={reminders}
               isSample={data.isSample}
               onDismissSample={() => setData((d) => ({ ...d, isSample: false }))}
+              onOpenOnboarding={() => setModal({ type: 'onboarding' })}
               onEditSalary={() => setModal({ type: 'salary' })}
               onConfirmSalaryReceived={handleConfirmSalaryReceived}
               salaryReceivedThisMonth={salaryReceivedThisMonth}
@@ -898,6 +1021,7 @@ export default function App() {
               onEditPayment={(payment, occKey) => openEditPaymentModal(payment, occKey)}
               onDeletePayment={handleDeletePayment}
               onTogglePaid={handleTogglePaid}
+              onOpenMarkPaidModal={(occ) => setModal({ type: 'mark-paid', occurrence: occ })}
             />
           )}
 
@@ -918,12 +1042,14 @@ export default function App() {
                 })
               }
               onEditPayment={(payment, occKey) => openEditPaymentModal(payment, occKey)}
+              onExportIcs={handleExportIcs}
             />
           )}
 
           {activeTab === 'Summary' && (
             <SummaryView
               salary={data.salary}
+              extraIncomes={data.extraIncomes || []}
               payments={data.payments}
               paidOccurrences={data.paidOccurrences}
               selectedMonth={selectedMonth}
@@ -937,10 +1063,13 @@ export default function App() {
             <SalaryView
               salary={data.salary}
               salaryInfo={salaryInfo}
+              extraIncomes={data.extraIncomes || []}
               today={today}
               onSaveSalary={handleSaveSalary}
               onAddSalaryRecord={handleAddSalaryRecord}
               onDeleteSalaryRecord={handleDeleteSalaryRecord}
+              onAddExtraIncome={handleAddExtraIncome}
+              onDeleteExtraIncome={handleDeleteExtraIncome}
             />
           )}
 
@@ -952,6 +1081,7 @@ export default function App() {
               notificationPermission={notificationPermission}
               onEnableNotifications={handleEnableNotifications}
               onSendTestNotification={handleSendTestNotification}
+              onExportIcs={handleExportIcs}
               onTogglePaid={handleTogglePaid}
               onConfirmSalaryReceived={handleConfirmSalaryReceived}
               currency={currency}
@@ -988,6 +1118,29 @@ export default function App() {
           onClose={() => setModal(null)}
           onSave={handleSavePayment}
           onDelete={handleDeletePayment}
+        />
+      )}
+
+      {(modal?.type === 'onboarding' || data.needsOnboarding) && (
+        <OnboardingModal
+          initialSalary={data.salary}
+          onClose={() => {
+            if (data.needsOnboarding) {
+              setData((d) => ({ ...d, needsOnboarding: false }));
+            }
+            setModal(null);
+          }}
+          onComplete={handleCompleteOnboarding}
+        />
+      )}
+
+      {modal?.type === 'mark-paid' && modal.occurrence && (
+        <MarkPaidModal
+          occurrence={modal.occurrence}
+          currency={currency}
+          onClose={() => setModal(null)}
+          onConfirmPaid={handleConfirmMarkPaid}
+          onMarkUnpaid={handleMarkUnpaidFromModal}
         />
       )}
 

@@ -35,6 +35,7 @@ export default function PaymentsView({
   onEditPayment,
   onDeletePayment,
   onTogglePaid,
+  onOpenMarkPaidModal,
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -261,7 +262,7 @@ export default function PaymentsView({
                   <button
                     type="button"
                     className={`status-toggle-btn ${occ.isPaid ? 'checked' : ''}`}
-                    onClick={() => onTogglePaid(occ.occurrenceKey)}
+                    onClick={() => onTogglePaid(occ.occurrenceKey, occ)}
                     title={occ.isPaid ? 'Mark as unpaid' : 'Mark as paid'}
                     aria-label={`${occ.isPaid ? 'Mark unpaid' : 'Mark paid'}: ${occ.name}`}
                   >
@@ -279,6 +280,15 @@ export default function PaymentsView({
                       <span className="freq-badge">
                         <Repeat size={11} /> {occ.frequency}
                       </span>
+                      {occ.isVariable && (
+                        <span className="meta-chip variable">~ Variable</span>
+                      )}
+                      {occ.installmentInfo && (
+                        <span className="meta-chip installment">
+                          {occ.installmentInfo.current}/{occ.installmentInfo.total} paid ·{' '}
+                          {occ.installmentInfo.remainingAfterThis} left
+                        </span>
+                      )}
                     </div>
 
                     <div className="detailed-sub-row">
@@ -291,16 +301,35 @@ export default function PaymentsView({
                           Adjusted for {selectedMonth.toLocaleDateString('en-MY', { month: 'short' })} length
                         </span>
                       )}
-                      {occ.notes && (
+                      {(occ.paidNote || occ.notes) && (
                         <span className="note-snippet">
-                          <FileText size={11} /> {occ.notes}
+                          <FileText size={11} /> {occ.paidNote || occ.notes}
                         </span>
                       )}
                     </div>
+
+                    {occ.installmentInfo && (
+                      <div className="inst-inline-track" title={`${occ.installmentInfo.percent}% of loan completed`}>
+                        <div
+                          className="inst-inline-fill"
+                          style={{ width: `${occ.installmentInfo.percent}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="detailed-payment-amount">
-                    <strong>{formatMoney(occ.amount, currency)}</strong>
+                    <strong>
+                      {occ.isVariable && !occ.isPaid ? '~ ' : ''}
+                      {formatMoney(occ.amount, currency)}
+                    </strong>
+                    {occ.isPaid &&
+                      occ.actualAmount !== null &&
+                      Math.abs(occ.actualAmount - occ.budgetAmount) >= 0.01 && (
+                        <small className="budget-variance-sub">
+                          Budget {formatMoney(occ.budgetAmount, currency)}
+                        </small>
+                      )}
                     <DueBadge occ={occ} />
                   </div>
 
@@ -331,9 +360,24 @@ export default function PaymentsView({
                         <button
                           type="button"
                           className={`status-word-btn ${occ.isPaid ? 'paid' : ''}`}
-                          onClick={() => onTogglePaid(occ.occurrenceKey)}
+                          onClick={() =>
+                            occ.isPaid && onOpenMarkPaidModal
+                              ? onOpenMarkPaidModal(occ)
+                              : onTogglePaid(occ.occurrenceKey, occ)
+                          }
+                          title={
+                            occ.isPaid
+                              ? 'Click to adjust paid amount or mark unpaid'
+                              : occ.isVariable
+                              ? 'Enter exact paid amount'
+                              : 'Mark as paid'
+                          }
                         >
-                          {occ.isPaid ? 'Paid' : 'Mark Paid'}
+                          {occ.isPaid
+                            ? 'Paid'
+                            : occ.isVariable
+                            ? 'Pay Exact'
+                            : 'Mark Paid'}
                         </button>
                         <button
                           type="button"

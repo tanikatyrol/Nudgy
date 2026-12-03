@@ -25,12 +25,14 @@ import {
 export default function DashboardView({
   salary,
   salaryInfo,
+  extraIncomeTotal = 0,
   currentMonthDate,
   currentOccurrences,
   billsBeforePayday,
   reminders,
   isSample,
   onDismissSample,
+  onOpenOnboarding,
   onEditSalary,
   onConfirmSalaryReceived,
   salaryReceivedThisMonth,
@@ -41,6 +43,7 @@ export default function DashboardView({
 }) {
   const currency = salary?.currency || 'MYR';
   const expectedSalary = Number(salary?.amount) || 0;
+  const totalMonthlyIncome = expectedSalary + (Number(extraIncomeTotal) || 0);
 
   const totalMonthlyPayments = currentOccurrences.reduce((s, o) => s + o.amount, 0);
   const paidOccurrences = currentOccurrences.filter((o) => o.isPaid);
@@ -49,7 +52,7 @@ export default function DashboardView({
 
   const totalPaid = paidOccurrences.reduce((s, o) => s + o.amount, 0);
   const totalUnpaid = unpaidOccurrences.reduce((s, o) => s + o.amount, 0);
-  const remainingBalance = expectedSalary - totalMonthlyPayments;
+  const remainingBalance = totalMonthlyIncome - totalMonthlyPayments;
 
   const paidPercent =
     totalMonthlyPayments > 0
@@ -77,6 +80,11 @@ export default function DashboardView({
             </span>
           </div>
           <div className="sample-notice-actions">
+            {onOpenOnboarding && (
+              <button type="button" className="secondary-sm-btn" onClick={onOpenOnboarding}>
+                <Sparkles size={13} /> 30-Sec Personal Setup
+              </button>
+            )}
             <button type="button" className="link-btn" onClick={onEditSalary}>
               Customize Salary <ArrowRight size={13} />
             </button>
@@ -118,11 +126,15 @@ export default function DashboardView({
               <TrendingUp size={18} />
             </div>
           </div>
-          <div className="kpi-value">{formatMoney(expectedSalary, currency)}</div>
+          <div className="kpi-value">{formatMoney(totalMonthlyIncome, currency)}</div>
           <div className="kpi-foot">
-            <button type="button" className="kpi-inline-action" onClick={onEditSalary}>
-              Edit monthly income <ArrowRight size={12} />
-            </button>
+            {extraIncomeTotal > 0 ? (
+              <span>Includes +{formatMoney(extraIncomeTotal, currency)} extra income</span>
+            ) : (
+              <button type="button" className="kpi-inline-action" onClick={onEditSalary}>
+                Edit monthly income <ArrowRight size={12} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -153,8 +165,8 @@ export default function DashboardView({
           </div>
           <div className="kpi-foot">
             <span>
-              {expectedSalary > 0
-                ? `${Math.round((remainingBalance / expectedSalary) * 100)}% left after all commitments`
+              {totalMonthlyIncome > 0
+                ? `${Math.round((remainingBalance / totalMonthlyIncome) * 100)}% left after all commitments`
                 : 'Salary minus monthly bills'}
             </span>
           </div>
@@ -207,9 +219,9 @@ export default function DashboardView({
                   <button
                     type="button"
                     className="alert-pay-btn"
-                    onClick={() => onTogglePaid(alert.occurrence.occurrenceKey)}
+                    onClick={() => onTogglePaid(alert.occurrence.occurrenceKey, alert.occurrence)}
                   >
-                    <Check size={14} /> Mark as Paid
+                    <Check size={14} /> {alert.occurrence.isVariable ? 'Pay Exact' : 'Mark as Paid'}
                   </button>
                 ) : (
                   <button
@@ -275,6 +287,14 @@ export default function DashboardView({
                         {occ.frequency !== 'monthly' && (
                           <span className="freq-chip">{occ.frequency}</span>
                         )}
+                        {occ.isVariable && (
+                          <span className="meta-chip variable">~ Variable</span>
+                        )}
+                        {occ.installmentInfo && (
+                          <span className="meta-chip installment">
+                            {occ.installmentInfo.current}/{occ.installmentInfo.total}
+                          </span>
+                        )}
                       </div>
                       <span className="payment-row-meta">
                         {occ.category} · Due {formatShortDate(occ.dueDate)}
@@ -284,6 +304,7 @@ export default function DashboardView({
 
                     <div className="payment-row-right">
                       <strong className="payment-amount">
+                        {occ.isVariable ? '~ ' : ''}
                         {formatMoney(occ.amount, currency)}
                       </strong>
                       <DueBadge occ={occ} />
@@ -292,9 +313,9 @@ export default function DashboardView({
                     <button
                       type="button"
                       className="mark-paid-circle"
-                      title="Mark as paid"
+                      title={occ.isVariable ? 'Enter exact paid amount' : 'Mark as paid'}
                       aria-label={`Mark ${occ.name} as paid`}
-                      onClick={() => onTogglePaid(occ.occurrenceKey)}
+                      onClick={() => onTogglePaid(occ.occurrenceKey, occ)}
                     >
                       <Check size={15} />
                     </button>

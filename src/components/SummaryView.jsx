@@ -14,12 +14,15 @@ import {
 import { CATEGORIES, getCategoryMeta } from '../data/defaultData';
 import {
   formatMoney,
+  formatMonthKey,
   formatMonthYear,
+  getExtraIncomesForMonth,
   getOccurrencesForMonth,
 } from '../utils/dateUtils';
 
 export default function SummaryView({
   salary,
+  extraIncomes = [],
   payments,
   paidOccurrences,
   selectedMonth,
@@ -29,7 +32,16 @@ export default function SummaryView({
 }) {
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const currency = salary?.currency || 'MYR';
-  const monthlySalary = Number(salary?.amount) || 0;
+  const baseSalary = Number(salary?.amount) || 0;
+  const viewedMonthKey = formatMonthKey(
+    selectedMonth.getFullYear(),
+    selectedMonth.getMonth()
+  );
+  const { total: extraIncomeTotal } = useMemo(
+    () => getExtraIncomesForMonth(extraIncomes, viewedMonthKey),
+    [extraIncomes, viewedMonthKey]
+  );
+  const monthlySalary = baseSalary + extraIncomeTotal;
   const savingsTargetPercent = Number(salary?.savingsTargetPercent ?? 20);
 
   const occurrences = useMemo(
@@ -151,9 +163,13 @@ export default function SummaryView({
         <MetricTile
           icon={CircleDollarSign}
           tone="blue"
-          label="Monthly Salary"
+          label="Monthly Income"
           value={formatMoney(monthlySalary, currency)}
-          sub="Expected monthly income"
+          sub={
+            extraIncomeTotal > 0
+              ? `Includes +${formatMoney(extraIncomeTotal, currency)} extra`
+              : 'Expected monthly salary'
+          }
         />
         <MetricTile
           icon={Receipt}

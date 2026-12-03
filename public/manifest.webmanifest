@@ -1,0 +1,31 @@
+{
+  "name": "Nudgy — Monthly Salary & Payment Reminder",
+  "short_name": "Nudgy",
+  "description": "Track your monthly salary countdown, variable & fixed MYR bills, installments, and reminders.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07131a",
+  "theme_color": "#0b4f5c",
+  "icons": [
+    {
+      "src": "/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
